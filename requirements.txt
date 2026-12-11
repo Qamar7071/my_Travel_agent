@@ -1,0 +1,6 @@
+flask>=3.1
+flask-sqlalchemy>=3.1
+anthropic>=2.13
+groq>=1.0          # only needed when using GROQ_API_KEY
+python-dotenv>=1.0
+# For MySQL, also install:  pip install pymysql
