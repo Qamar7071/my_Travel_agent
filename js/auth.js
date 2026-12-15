@@ -1,7 +1,13 @@
 /* Login & registration page logic */
 (async function () {
   await Backend.detect();
-  if (Backend.on) {
+  // Coming from "Log out": stay here, and make sure the server session is really gone
+  const loggedOut = new URLSearchParams(location.search).has("loggedout");
+  if (loggedOut) {
+    history.replaceState(null, "", location.pathname);
+    Store.remove("tta_session");
+    if (Backend.on) await fetch("/api/logout", { method: "POST", credentials: "same-origin" }).catch(() => { });
+  } else if (Backend.on) {
     // Server session decides who is logged in
     try { const r = await Backend.api("GET", "/api/me"); Backend.mirrorUser(r.user); location.replace("dashboard.html"); return; }
     catch (e) { Store.remove("tta_session"); }
@@ -10,8 +16,6 @@
     const n = document.querySelector(".demo-note");
     if (n) n.innerHTML = `<i class="fa-solid fa-shield-halved me-1"></i> Connected to The Travel Agency server — your account and trips are stored securely.${Backend.ai ? " AI travel agent is online. 🤖" : ""}`;
   }
-
-  document.getElementById("authPage").style.backgroundImage = `url('${TTA_DATA.loginImage}')`;
 
   window.toast = function (msg, type = "info") {
     const w = document.getElementById("toastWrap");

@@ -186,8 +186,15 @@ const Backend = {
     }
     return u;
   };
-  Auth.logout = () => {
-    if (Backend.on) { try { navigator.sendBeacon("/api/logout"); } catch (e) { fetch("/api/logout", { method: "POST", keepalive: true }).catch(() => { }); } }
+  // Waits for the server to clear its session cookie. Navigating away first (fire-and-forget)
+  // lets the login page still see the old session and send the user back to the dashboard.
+  Auth.logout = async () => {
     logout();
+    if (!Backend.on) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
+    try { await fetch("/api/logout", { method: "POST", credentials: "same-origin", signal: ctrl.signal }); }
+    catch (e) { /* offline or slow: the login page sends it again */ }
+    finally { clearTimeout(timer); }
   };
 })();

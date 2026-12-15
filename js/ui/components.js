@@ -1,6 +1,6 @@
 /* =========================================================
    Raahi UI components (return HTML strings)
-   Sidebar · Topbar · Hero · StatusPill · LiveTile · AgentCard
+   Sidebar (mobile drawer) · Navbar · Hero · StatusPill · LiveTile · AgentCard
    TripCard · TipsCard · DestinationCard
    Depends on: esc (chatbot.js), fmtPKR/findDest (planner.js),
    svgIcon (icons.js), UI_MOCK/UiData (mock/uiMock.js).
@@ -59,7 +59,7 @@ function tripShareText(trip) {
 }
 const whatsappHref = (text) => "https://wa.me/?text=" + encodeURIComponent(text);
 
-/* ---------------- Logo / Sidebar / Topbar ---------------- */
+/* ---------------- Logo / Sidebar (drawer) / Navbar ---------------- */
 function Logo() {
   return `<span class="logo-mark">${svgIcon("mountain", { size: 22 })}</span><span class="logo-word">Raahi</span>`;
 }
@@ -107,23 +107,52 @@ function Sidebar() {
       </a>
       <div class="side-profile-actions">
         <a href="#settings" class="side-action" data-page="settings">${svgIcon("sliders", { size: 18 })}<span>Settings</span></a>
-        <button type="button" class="side-action" id="logoutLink">${svgIcon("logout", { size: 18 })}<span>Log out</span></button>
+        <button type="button" class="side-action" data-logout>${svgIcon("logout", { size: 18 })}<span>Log out</span></button>
       </div>
     </div>`;
 }
 
-function Topbar() {
+/* Desktop top navigation: main pages as pills, the rest under "More".
+   Below 1200px only the logo, actions and the menu button (opens the drawer) show. */
+const NAV_PRIMARY = ["home", "plan", "assistant", "destinations", "hotels"];
+const NAV_DOTS = { assistant: "green", roads: "blue" };
+
+function Navbar() {
+  const all = NAV_GROUPS.flatMap(g => g.items);
+  const dot = (page) => NAV_DOTS[page] ? `<span class="nav-dot is-${NAV_DOTS[page]}" aria-hidden="true"></span>` : "";
+  const pill = (i) => `<li><a class="nav-pill" href="${i.href}" data-page="${i.page}">${dot(i.page)}${i.label}</a></li>`;
+  const more = NAV_GROUPS
+    .map(g => ({ ...g, items: g.items.filter(i => !NAV_PRIMARY.includes(i.page)) }))
+    .filter(g => g.items.length);
   return `
     <button type="button" class="icon-btn menu-toggle" id="menuToggle" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">${svgIcon("menu")}</button>
-    <a href="#home" class="logo topbar-logo" aria-label="Raahi home">${Logo()}</a>
-    <form class="search-field" id="topSearch" role="search">
-      <label class="visually-hidden" for="topSearchInput">Search destinations</label>
-      ${svgIcon("search")}
-      <input id="topSearchInput" type="search" placeholder="Search destinations, e.g. Hunza" autocomplete="off">
-    </form>
-    <div class="top-actions">
+    <a href="#home" class="logo" aria-label="Raahi home">${Logo()}</a>
+    <nav class="nav-pills" aria-label="Main navigation">
+      <ul>
+        ${NAV_PRIMARY.map(p => pill(all.find(i => i.page === p))).join("")}
+        <li class="dropdown">
+          <button type="button" class="nav-pill nav-more" data-bs-toggle="dropdown" aria-expanded="false">More${svgIcon("chevronDown", { size: 16 })}</button>
+          <div class="dropdown-menu nav-menu">
+            ${more.map(g => `<h2 class="dropdown-header">${g.label}</h2>
+              ${g.items.map(i => `<a class="dropdown-item" href="${i.href}" data-page="${i.page}">${svgIcon(i.icon, { size: 18 })}<span>${i.label}</span>${dot(i.page)}${i.count ? `<span class="nav-count" data-trip-count></span>` : ""}</a>`).join("")}`).join("")}
+          </div>
+        </li>
+      </ul>
+    </nav>
+    <div class="nav-actions">
+      <a href="#destinations" class="icon-btn" aria-label="Search destinations">${svgIcon("search")}</a>
       <a href="#itinerary" class="icon-btn" data-bell-link aria-label="Trip reminders">${svgIcon("bell")}<span class="bell-count" data-bell-count hidden></span></a>
-      <a href="#profile" class="user-chip"><span class="avatar" data-user-avatar aria-hidden="true"></span><span class="user-chip-name" data-user-first></span><span class="visually-hidden">, profile</span>${svgIcon("chevronDown", { size: 16 })}</a>
+      <div class="dropdown">
+        <button type="button" class="user-chip" data-bs-toggle="dropdown" aria-expanded="false"><span class="avatar" data-user-avatar aria-hidden="true"></span><span class="user-chip-name" data-user-first></span><span class="visually-hidden">, account menu</span>${svgIcon("chevronDown", { size: 16 })}</button>
+        <div class="dropdown-menu dropdown-menu-end nav-menu">
+          <div class="nav-menu-user"><b data-user-full></b><small data-user-place></small></div>
+          <a class="dropdown-item" href="#profile" data-page="profile">${svgIcon("user", { size: 18 })}<span>Profile</span></a>
+          <a class="dropdown-item" href="#trips" data-page="trips">${svgIcon("suitcase", { size: 18 })}<span>My trips</span><span class="nav-count" data-trip-count></span></a>
+          <a class="dropdown-item" href="#settings" data-page="settings">${svgIcon("sliders", { size: 18 })}<span>Settings</span></a>
+          <hr class="dropdown-divider">
+          <button type="button" class="dropdown-item" data-logout>${svgIcon("logout", { size: 18 })}<span>Log out</span></button>
+        </div>
+      </div>
     </div>`;
 }
 
@@ -159,7 +188,7 @@ function mountLiveConditions(grid, meta, title) {
     if (!grid.isConnected) return;
     const tiles = data?.tiles || [];
     const live = !!data?.updatedAt;
-    if (title) title.textContent = live ? "Live roads & weather" : "Roads & weather";
+    if (title) title.innerHTML = live ? "Live roads &amp; <em>weather</em>" : "Roads &amp; <em>weather</em>";
     if (meta) meta.innerHTML = live ? `<span class="live-updated">· updated ${esc(minutesAgo(data.updatedAt))}</span>` : `<span class="sample-tag">Sample data · not live</span>`;
     grid.innerHTML = tiles.length ? tiles.map(LiveTile).join("")
       : `<p class="live-empty">Road and weather updates aren't available right now. Check locally before you leave.</p>`;
@@ -171,30 +200,36 @@ function mountLiveConditions(grid, meta, title) {
 }
 
 /* ---------------- Hero ---------------- */
-// Decorative background photo (alt=""), with a scrim so hero text stays readable.
+// Decorative background photo (alt=""). A light haze at the top keeps the dark headline
+// readable and a shade at the bottom carries the white trust row.
 // If the photo fails to load, the solid --hero colour shows instead.
-const HERO_PHOTO = `<img class="hero-photo" src="css/img/hero-north.jpg"
-      srcset="css/img/hero-north-960.jpg 960w, css/img/hero-north.jpg 1672w"
-      sizes="(max-width: 899.98px) 100vw, 1120px" width="1672" height="941"
+const HERO_PHOTO = `<img class="hero-photo" src="css/img/hero-valley.jpg"
+      srcset="css/img/hero-valley-1200.jpg 1200w, css/img/hero-valley.jpg 1920w"
+      sizes="(max-width: 1279.98px) 100vw, 1240px" width="1920" height="1280"
       alt="" fetchpriority="high" decoding="async" onerror="this.remove()">
-    <div class="hero-scrim" aria-hidden="true"></div>`;
+    <div class="hero-haze" aria-hidden="true"></div>`;
 
+// Copy is fixed text: title is the only HTML (for the serif accent), the name is escaped by the caller.
 const HERO_TEXT = {
   en: {
-    greet: (n) => `Assalam o Alaikum, ${n}`,
-    title: "Welcome to Raahi",
-    sub: "Your smart travel partner for Northern Pakistan. Say where, when and with whom, and Raahi plans the rest.",
+    title: "Explore more. <em>Travel smart.</em><br>Discover better.",
+    sub: (n) => `Assalam o Alaikum, ${n}. Tell Raahi where, when and with whom, and it plans the route, stays, food and budget for Northern Pakistan.`,
+    trip: "Your trip",
+    who: "Travelling as",
     ph: "e.g. 5 days in Skardu, 4 friends, PKR 60,000",
     cta: "Start planning"
   },
   ur: {
-    greet: (n) => `السلام علیکم، ${n}`,
     title: "راہی میں خوش آمدید",
-    sub: "شمالی پاکستان کے لیے آپ کا سمارٹ سفری ساتھی۔ بتائیں کہاں، کب اور کس کے ساتھ جانا ہے، باقی راہی سنبھال لے گا۔",
+    sub: (n) => `السلام علیکم، ${n}۔ شمالی پاکستان کے لیے آپ کا سمارٹ سفری ساتھی۔ بتائیں کہاں، کب اور کس کے ساتھ جانا ہے، باقی راہی سنبھال لے گا۔`,
+    trip: "آپ کا سفر",
+    who: "کس کے ساتھ",
     ph: "مثلاً: پانچ دن سکردو، چار دوست، ساٹھ ہزار روپے",
     cta: "پلان بنائیں"
   }
 };
+
+const HERO_TRUST = ["24/7 AI travel assistant", "Budgets in PKR", "Roads & weather checks"];
 
 const TRAVELLER_TYPES = [
   { id: "friends", label: "Friends" },
@@ -208,49 +243,42 @@ function Hero({ traveller }) {
   <section class="home-hero" aria-labelledby="heroTitle">
     ${HERO_PHOTO}
     <div class="hero-inner">
-      <div class="hero-top">
-        <form class="glass-field hero-search" id="heroSearch" role="search">
-          <label class="visually-hidden" for="heroSearchInput">Search destinations</label>
-          ${svgIcon("search")}
-          <input id="heroSearchInput" type="search" placeholder="Search destinations, e.g. Hunza" autocomplete="off">
-        </form>
-        <div class="hero-actions">
+      <div class="hero-text" id="heroText">
+        <p class="hero-badge" lang="en" dir="ltr">${svgIcon("compass", { size: 16 })}<span>AI trip planner for Northern Pakistan</span></p>
+        <h1 class="hero-title" id="heroTitle" data-hero="title"></h1>
+        <p class="hero-sub" data-hero="sub"></p>
+      </div>
+
+      <div class="planner">
+        <div class="planner-bar">
+          <span class="planner-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="planner-name">raahi · trip planner</span>
           <div class="lang-toggle" role="group" aria-label="Language">
             <button type="button" data-lang="en" aria-pressed="true">EN</button>
             <button type="button" data-lang="ur" aria-pressed="false" lang="ur">اردو</button>
           </div>
-          <a href="#itinerary" class="glass-btn" data-bell-link aria-label="Trip reminders">${svgIcon("bell")}<span class="bell-count" data-bell-count hidden></span></a>
-          <a href="#profile" class="glass-chip"><span class="chip-initial" data-user-initial aria-hidden="true"></span><span class="chip-name" data-user-first></span><span class="visually-hidden">, profile</span>${svgIcon("chevronDown", { size: 16 })}</a>
         </div>
-      </div>
-
-      <div class="hero-body">
-        <div class="hero-copy">
-          <div class="hero-text" id="heroText">
-            <p class="greet-pill" data-hero="greet"></p>
-            <h1 id="heroTitle" data-hero="title"></h1>
-            <p class="hero-sub" data-hero="sub"></p>
-          </div>
-          <form class="prompt-box" id="heroPrompt" novalidate>
-            <label class="visually-hidden" for="heroPromptInput">Describe your trip: where, when, with whom and your budget</label>
-            <input id="heroPromptInput" name="q" type="text" maxlength="500" autocomplete="off" aria-describedby="heroPromptHint">
-            <button type="submit" class="r-btn r-btn-primary r-btn-lg" data-hero="cta"></button>
-          </form>
-          <p class="visually-hidden" id="heroPromptHint">Raahi's planning team will build the plan below.</p>
-          <div class="trav-row">
-            <span class="trav-label" id="travLabel">Travelling as</span>
-            <div class="trav-chips" role="group" aria-labelledby="travLabel">
-              ${TRAVELLER_TYPES.map(t => `<button type="button" class="t-chip" data-trav="${t.id}" aria-pressed="${t.id === traveller}">${t.label}</button>`).join("")}
+        <div class="planner-card">
+          <form class="planner-form" id="heroPrompt" novalidate>
+            <div class="pf-field pf-trip">
+              <label for="heroPromptInput" data-hero="trip"></label>
+              <div class="pf-input">${svgIcon("mapPin", { size: 18 })}<input id="heroPromptInput" name="q" type="text" maxlength="500" autocomplete="off" aria-describedby="heroPromptHint"></div>
             </div>
-          </div>
+            <div class="pf-field pf-who">
+              <label for="heroTrav" data-hero="who"></label>
+              <div class="pf-input">${svgIcon("users", { size: 18 })}
+                <select id="heroTrav" name="trav">${TRAVELLER_TYPES.map(t => `<option value="${t.id}"${t.id === traveller ? " selected" : ""}>${t.label}</option>`).join("")}</select>
+                ${svgIcon("chevronDown", { size: 16, cls: "pf-caret" })}
+              </div>
+            </div>
+            <button type="submit" class="pf-go">${svgIcon("search", { size: 18 })}<span data-hero="cta"></span></button>
+          </form>
+          <p class="visually-hidden" id="heroPromptHint">Describe where, when, with whom and your budget. Raahi's planning team will build the plan below.</p>
+          <p class="planner-foot">Not sure where to go? <a href="#destinations">Browse destinations${svgIcon("arrowRight", { size: 16 })}</a></p>
         </div>
-        <p class="hero-tagline" aria-hidden="true"><span>Dream it…</span><span class="accent">Plan it…</span><span>Travel it…</span></p>
       </div>
 
-      <div class="hero-live">
-        <div class="live-head"><h2 class="live-title" id="liveTitle">Roads & weather</h2><span id="liveMeta"></span></div>
-        <div class="live-grid" id="liveGrid"></div>
-      </div>
+      <ul class="hero-trust">${HERO_TRUST.map(t => `<li>${svgIcon("check", { size: 16 })}${esc(t)}</li>`).join("")}</ul>
     </div>
   </section>`;
 }
@@ -266,9 +294,10 @@ function applyHeroLang(lang, name) {
     el.dir = ur ? "rtl" : "ltr";
     el.classList.toggle("is-ur", ur);
   });
-  text.querySelector('[data-hero="greet"]').innerHTML = t.greet(`<bdi>${esc(name)}</bdi>`);
-  text.querySelector('[data-hero="title"]').textContent = t.title;
-  text.querySelector('[data-hero="sub"]').textContent = t.sub;
+  text.querySelector('[data-hero="title"]').innerHTML = t.title;
+  text.querySelector('[data-hero="sub"]').innerHTML = t.sub(`<bdi>${esc(name)}</bdi>`);
+  form.querySelector('[data-hero="trip"]').textContent = t.trip;
+  form.querySelector('[data-hero="who"]').textContent = t.who;
   form.querySelector("input").placeholder = t.ph;
   form.querySelector('[data-hero="cta"]').textContent = t.cta;
   document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lang === (ur ? "ur" : "en"))));
@@ -368,7 +397,7 @@ function TripCard(trip, { loading = false } = {}) {
 /* ---------------- Raahi noticed ---------------- */
 function TipsCard(tips) {
   return `<section class="r-card tips-card" id="homeTips" aria-labelledby="tipsTitle">
-    <h2 class="card-h" id="tipsTitle">Raahi noticed</h2>
+    <h2 class="card-h" id="tipsTitle">Raahi <em>noticed</em></h2>
     <ul class="tip-items">
       ${tips.map(t => `<li class="tip-item"><p>${esc(t.text)}</p><a class="tip-link" href="${t.href}">${esc(t.link)}${svgIcon("arrowRight", { size: 16 })}</a></li>`).join("")}
     </ul>

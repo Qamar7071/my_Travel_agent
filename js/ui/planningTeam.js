@@ -87,7 +87,7 @@ const PlanningTeam = {
     const busy = this.isBusy();
     return `<section class="r-card team-card" id="teamCard" aria-labelledby="teamTitle">
       <div class="card-head">
-        <h2 class="card-h" id="teamTitle">Raahi's planning team</h2>
+        <h2 class="card-h" id="teamTitle">Raahi's <em>planning team</em></h2>
         <span class="team-status ${busy ? "is-running" : s.phase === "done" ? "is-done" : ""}" id="teamStatus" role="status" aria-live="polite">${this.statusText()}</span>
         <button type="button" class="r-btn r-btn-outline team-run" id="teamRun" ${busy ? 'aria-disabled="true"' : ""}>${s.phase === "done" ? `${svgIcon("route", { size: 18 })}Run again` : `${svgIcon("users", { size: 18 })}Watch them plan`}</button>
       </div>

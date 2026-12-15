@@ -12,7 +12,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
 const img = (src, alt = "", cls = "") =>
   `<img src="${src}" alt="${esc(alt)}" class="${cls}" loading="lazy" onerror="this.onerror=null;this.alt='';this.src='${BLANK}';this.classList.add('img-fallback')">`;
-const bg = (src) => `background-image:url('${src}');background-color:#1E5B61`;
+const bg = (src) => `background-image:url('${src}');background-color:#2B4A3A`;
 const firstName = () => (Auth.currentUser()?.name || "Traveller").split(" ")[0];
 let charts = [];
 
@@ -65,8 +65,8 @@ function destBudgetPP(d) {
   return b ? `${fmtPKR(b.perPersonLow)}+` : "";
 }
 
-/* ---------------- Chrome (sidebar/topbar) ---------------- */
-/* Fills every user/trip/reminder slot in the sidebar, top bar and hero */
+/* ---------------- Chrome (top nav + mobile drawer) ---------------- */
+/* Fills every user/trip/reminder slot in the nav, drawer and hero */
 function refreshChrome() {
   const u = Auth.currentUser();
   if (!u) return;
@@ -86,7 +86,7 @@ function refreshChrome() {
 function initChrome() {
   $("#year").textContent = new Date().getFullYear();
   $("#sidebar").innerHTML = Sidebar();
-  $("#topbar").innerHTML = Topbar();
+  $("#topnav").innerHTML = Navbar();
   const sb = $("#sidebar"), bd = $("#sidebarBackdrop"), toggle = $("#menuToggle");
   const open = () => {
     sb.classList.add("open"); bd.classList.add("show");
@@ -106,17 +106,21 @@ function initChrome() {
   bd.addEventListener("click", () => close(true));
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(true); });
   sb.addEventListener("click", (e) => { if (e.target.closest("a")) close(false); });
-  window.matchMedia("(min-width: 900px)").addEventListener("change", (e) => { if (e.matches) close(false); });
-  $("#logoutLink").addEventListener("click", (e) => {
+  window.matchMedia("(min-width: 1200px)").addEventListener("change", (e) => { if (e.matches) close(false); });
+  // Log out lives in both the account menu and the drawer
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("[data-logout]")) return;
     e.preventDefault();
+    close(false);
     modal.open("Log out", "<p class='mb-0'>Are you sure you want to log out? Your trips stay saved.</p>",
       `<button class="btn btn-glass" data-bs-dismiss="modal">Stay</button><button class="btn btn-gradient" id="confirmLogout">Log out</button>`, "");
-    $("#confirmLogout").onclick = () => { Auth.logout(); location.replace("index.html"); };
-  });
-  $("#topSearch").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const q = $("input", e.target).value.trim();
-    location.hash = "#destinations?q=" + encodeURIComponent(q);
+    $("#confirmLogout").onclick = async (ev) => {
+      const btn = ev.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "Logging out…";
+      await Auth.logout();
+      location.replace("index.html?loggedout=1");
+    };
   });
   document.addEventListener("trip:updated", () => {
     refreshChrome();
@@ -145,6 +149,9 @@ function render() {
     a.classList.toggle("active", on);
     if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
+  // "More" shows as active while one of its pages is open
+  $$(".nav-more").forEach(b => b.classList.toggle("active", !!b.nextElementSibling?.querySelector(".active")));
+  bootstrap.Dropdown.getInstance($(".nav-more"))?.hide();
   const view = $("#view");
   view.innerHTML = `<div class="page">${fn.html(params)}</div>`;
   fn.init && fn.init(params);
@@ -159,13 +166,14 @@ window.addEventListener("hashchange", render);
 function destCard(d) {
   const favs = Auth.currentUser()?.profile?.favourites || [];
   const on = favs.includes(d.id);
-  return `<div class="dest-card" data-dest="${d.id}">
+  return `<div class="dest-card h-100" data-dest="${d.id}">
     ${img(d.img, d.name)}
     <button class="fav-btn ${on ? "on" : ""}" data-fav="${d.id}" aria-pressed="${on}" aria-label="Favourite: ${esc(d.name)}"><i class="fa-solid fa-heart" aria-hidden="true"></i></button>
     <span class="price">from ${destBudgetPP(d)}</span>
     <div class="overlay">
       <h6><i class="fa-solid fa-location-dot text-gold me-1"></i>${esc(d.name)}</h6>
       <div class="meta">${esc(d.tagline)} · ${esc(d.region)}</div>
+      <p class="dest-desc">${esc(d.desc)}</p>
       <div class="d-flex justify-content-between align-items-center mt-2">
         <small class="text-muted-2">${esc(d.bestTime)}</small>
         <button class="btn btn-gradient btn-xs" data-explore="${d.id}">Explore<span class="visually-hidden"> ${esc(d.name)}</span> <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
@@ -266,9 +274,16 @@ routes.home = {
         ${TripCard(trip, { loading: !trip && PlanningTeam.isBusy() })}
         ${TipsCard(Home.tips(trip))}
       </div>
+      <section class="r-card roads-card" aria-labelledby="liveTitle">
+        <div class="card-head">
+          <h2 class="card-h" id="liveTitle">Roads &amp; <em>weather</em></h2><span id="liveMeta"></span>
+          <a class="link-teal ms-auto" href="#guide?focus=roads">Full roads report${svgIcon("arrowRight", { size: 16 })}</a>
+        </div>
+        <div class="live-grid on-light" id="liveGrid"></div>
+      </section>
       <section class="explore" aria-labelledby="exploreTitle">
         <div class="section-head">
-          <div><h2 class="card-h" id="exploreTitle">Explore the north</h2><p class="muted small mb-0">Road status is sample data until live feeds are connected.</p></div>
+          <div><h2 class="card-h" id="exploreTitle">Explore the <em>north</em></h2><p class="muted small mb-0">Road status is sample data until live feeds are connected.</p></div>
           <a class="link-teal" href="#destinations">See all places${svgIcon("arrowRight", { size: 16 })}</a>
         </div>
         <div class="dest-grid">${top.map(DestinationCard).join("")}</div>
@@ -281,11 +296,7 @@ routes.home = {
     mountLiveConditions($("#liveGrid"), $("#liveMeta"), $("#liveTitle"));
     root.addEventListener("submit", (e) => {
       const f = e.target;
-      if (f.id === "heroSearch") {
-        e.preventDefault();
-        const q = $("#heroSearchInput").value.trim();
-        location.hash = "#destinations" + (q ? "?q=" + encodeURIComponent(q) : "");
-      } else if (f.id === "heroPrompt") {
+      if (f.id === "heroPrompt") {
         e.preventDefault();
         Home.start();
       } else if (f.id === "tipsAsk") {
@@ -297,12 +308,6 @@ routes.home = {
     root.addEventListener("click", (e) => {
       const lang = e.target.closest("[data-lang]");
       if (lang) { Home.setLang(lang.dataset.lang); return; }
-      const trav = e.target.closest("[data-trav]");
-      if (trav) {
-        Home.traveller = trav.dataset.trav;
-        $$("[data-trav]", root).forEach(b => b.setAttribute("aria-pressed", String(b === trav)));
-        return;
-      }
       const run = e.target.closest("#teamRun");
       if (run) { if (run.getAttribute("aria-disabled") !== "true") Home.start({ fromTeam: true }); return; }
       const open = e.target.closest("[data-open-trip]");
@@ -311,6 +316,7 @@ routes.home = {
       if (dest) openDestination(dest.dataset.dest);
     });
     $("#heroPromptInput").addEventListener("input", (e) => e.target.removeAttribute("aria-invalid"));
+    $("#heroTrav").addEventListener("change", (e) => { Home.traveller = e.target.value; });
   }
 };
 
@@ -562,7 +568,7 @@ routes.destinations = {
       <div><h3 class="fw-bold mb-0">Destinations</h3><small class="text-muted-2">Discover Pakistan's most beautiful places</small></div>
       <form class="input-icon" id="destSearch" style="min-width:260px"><i class="fa-solid fa-magnifying-glass"></i><input class="form-control" type="search" value="${esc(p.q || "")}" placeholder="Search destinations"></form>
     </div>
-    ${list.length ? `<div class="row g-3 mb-5">${list.map(d => `<div class="col-sm-6 col-xl-4">${destCard(d)}<p class="small text-muted-2 mt-2 mb-0 px-1">${esc(d.desc)}</p></div>`).join("")}</div>`
+    ${list.length ? `<div class="row g-3 mb-5">${list.map(d => `<div class="col-sm-6 col-xl-4">${destCard(d)}</div>`).join("")}</div>`
         : emptyState("fa-magnifying-glass-location", "No destinations found", `We couldn't find “${esc(p.q)}”. Try Skardu, Hunza or Swat.`, `<a href="#destinations" class="btn btn-gradient">Show all</a>`)}
 
     <h5 class="section-title"><i class="fa-solid fa-wand-magic-sparkles"></i> Personalised suggestions</h5>

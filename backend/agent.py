@@ -850,10 +850,12 @@ def _run_agent_groq(client, history: list, ctx: ToolContext) -> Iterator[dict]:
                     continue
                 raise
             # Groq checks tool calls against the schema itself and rejects a bad one
-            # ("tool_use_failed" / "tool call validation failed"), sometimes mid-stream.
+            # ("tool_use_failed" / "tool call validation failed"), sometimes mid-stream; smaller
+            # models also send arguments that aren't valid JSON ("Failed to parse tool call ...").
             # Re-issue the round with the reason (bounded), if nothing was shown yet.
             reason = str(exc)
-            if "tool_use_failed" not in reason and "validation failed" not in reason.lower():
+            low = reason.lower()
+            if not ("tool_use_failed" in low or "validation failed" in low or "failed to parse tool call" in low):
                 raise
             if round_started or retries >= 2:
                 log.warning("Groq tool call rejected, giving up: %s", reason)
