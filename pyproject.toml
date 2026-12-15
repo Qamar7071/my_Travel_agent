@@ -1,0 +1,15 @@
+[project]
+name = "the-travel-agency"
+version = "1.0.0"
+description = "AI-powered travel agency website (Flask backend)"
+requires-python = ">=3.10"
+dependencies = [
+    "flask>=3.1",
+    "flask-sqlalchemy>=3.1",
+    "anthropic>=2.13",
+    "groq>=1.0",
+    "python-dotenv>=1.0",
+]
+
+[tool.vercel]
+entrypoint = "backend.app:app"

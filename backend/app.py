@@ -12,6 +12,8 @@ import logging
 import os
 import re
 import secrets
+import sys
+import tempfile
 import time
 from collections import defaultdict, deque
 from datetime import timedelta
@@ -24,6 +26,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 BASE = Path(__file__).resolve().parent
 ROOT = BASE.parent
 load_dotenv(ROOT / ".env")
+# Lets `import agent` work when this file is loaded as `backend.app` (e.g. on Vercel).
+sys.path.insert(0, str(BASE))
 
 import agent as A  # noqa: E402
 from models import Conversation, Trip, User, db  # noqa: E402
@@ -32,23 +36,38 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("tta")
 
 
+def _instance_dir() -> Path:
+    """Writable folder for the SQLite file and the auto-generated secret key.
+    Serverless hosts such as Vercel only allow writing to the temp folder."""
+    if not os.getenv("VERCEL"):
+        try:
+            (BASE / "instance").mkdir(exist_ok=True)
+            return BASE / "instance"
+        except OSError:
+            pass
+    d = Path(tempfile.gettempdir()) / "tta-instance"
+    d.mkdir(exist_ok=True)
+    return d
+
+
+INSTANCE = _instance_dir()
+
+
 def _secret_key() -> str:
     key = os.getenv("SECRET_KEY")
     if key:
         return key
-    f = BASE / "instance" / "secret_key"
-    f.parent.mkdir(exist_ok=True)
+    f = INSTANCE / "secret_key"
     if not f.exists():
         f.write_text(secrets.token_hex(32))
     return f.read_text().strip()
 
 
 app = Flask(__name__, static_folder=None)
-(BASE / "instance").mkdir(exist_ok=True)
 database_url = os.getenv("DATABASE_URL", "").strip()
 app.config.update(
     SECRET_KEY=_secret_key(),
-    SQLALCHEMY_DATABASE_URI=database_url or f"sqlite:///{(BASE / 'instance' / 'travel_agency.db').as_posix()}",
+    SQLALCHEMY_DATABASE_URI=database_url or f"sqlite:///{(INSTANCE / 'travel_agency.db').as_posix()}",
     SQLALCHEMY_ENGINE_OPTIONS={"pool_pre_ping": True},
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
