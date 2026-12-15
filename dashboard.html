@@ -3,74 +3,46 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Raahi · AI Travel Agency</title>
-  <meta name="description" content="AI-powered travel planning: destinations, hotels, budget, food, health and complete trip management.">
+  <title>Raahi · AI Travel Planner</title>
+  <meta name="description" content="Raahi plans trips to Skardu and Northern Pakistan: places, roads and weather, safety, food and budget.">
+  <meta name="theme-color" content="#0F3D44">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&family=Dancing+Script:wght@600&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&family=Noto+Nastaliq+Urdu:wght@400;700&display=swap" rel="stylesheet">
   <link href="vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
   <link href="vendor/fontawesome/css/all.min.css" rel="stylesheet">
   <link href="css/style.css" rel="stylesheet">
 </head>
 <body>
-  <div class="page-loader" id="pageLoader"><div class="spinner-plane"><i class="fa-solid fa-plane"></i></div></div>
-  <div class="app-bg"></div>
+  <a class="skip-link" href="#view">Skip to content</a>
+  <div class="page-loader" id="pageLoader" role="status">
+    <span class="loader-mark" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 19 9 7l4 6.5L15.5 10 22 19z"/></svg></span>
+    <span class="visually-hidden">Loading Raahi</span>
+  </div>
 
-  <!-- ============ Sidebar ============ -->
-  <aside class="sidebar" id="sidebar">
-    <a href="#home" class="brand text-white">
-      <div class="brand-logo"><i class="fa-solid fa-mountain-sun"></i><i class="fa-solid fa-plane"></i></div>
-      <div class="brand-name">Raahi<small>AI Travel Agency</small></div>
-    </a>
-    <nav id="sideNav">
-      <a class="side-link" href="#home" data-page="home"><i class="fa-solid fa-house"></i> Home</a>
-      <a class="side-link" href="#plan" data-page="plan"><i class="fa-solid fa-calendar-plus"></i> Plan Your Trip</a>
-      <a class="side-link" href="#assistant" data-page="assistant"><i class="fa-solid fa-robot"></i> AI Travel Assistant</a>
-      <a class="side-link" href="#destinations" data-page="destinations"><i class="fa-solid fa-map-location-dot"></i> Destinations</a>
-      <a class="side-link" href="#guide" data-page="weather"><i class="fa-solid fa-cloud-sun"></i> Weather & Road</a>
-      <a class="side-link" href="#hotels" data-page="hotels"><i class="fa-solid fa-hotel"></i> Hotels & Stays</a>
-      <a class="side-link" href="#budget" data-page="budget"><i class="fa-solid fa-calculator"></i> Budget Planner</a>
-      <a class="side-link" href="#guide" data-page="guide"><i class="fa-solid fa-book-open"></i> Travel Guide</a>
-      <a class="side-link" href="#trips" data-page="trips"><i class="fa-solid fa-suitcase-rolling"></i> My Trips <span class="badge rounded-pill bg-gold-soft" id="tripCount"></span></a>
-      <div class="nav-group-label">Plan & Manage</div>
-      <a class="side-link" href="#itinerary" data-page="itinerary"><i class="fa-solid fa-route"></i> Trip Manager</a>
-      <a class="side-link" href="#food" data-page="food"><i class="fa-solid fa-utensils"></i> Food Guide</a>
-      <a class="side-link" href="#health" data-page="health"><i class="fa-solid fa-heart-pulse"></i> Health Support</a>
-      <div class="nav-group-label">Account</div>
-      <a class="side-link" href="#profile" data-page="profile"><i class="fa-solid fa-user"></i> Profile</a>
-      <a class="side-link" href="#settings" data-page="settings"><i class="fa-solid fa-gear"></i> Settings</a>
-      <a class="side-link" href="#" id="logoutLink"><i class="fa-solid fa-right-from-bracket"></i> Logout</a>
-    </nav>
-    <div class="sidebar-art mt-4" id="sidebarArt"><p>Travel More…<br>Live Better…</p></div>
-  </aside>
+  <!-- Sidebar (rendered by Sidebar() in js/ui/components.js) -->
+  <aside class="sidebar" id="sidebar" aria-label="Sidebar"></aside>
   <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
-  <!-- ============ Main ============ -->
-  <main class="main">
-    <header class="topbar">
-      <button class="icon-btn menu-toggle" id="menuToggle" aria-label="Open menu"><i class="fa-solid fa-bars"></i></button>
-      <form class="search input-icon" id="topSearch">
-        <i class="fa-solid fa-magnifying-glass"></i>
-        <input class="form-control" type="search" placeholder="Search destinations, e.g. Hunza…" aria-label="Search destinations">
-      </form>
-      <div class="top-actions">
-        <a href="#itinerary" class="icon-btn" title="Trip reminders" aria-label="Trip reminders"><i class="fa-regular fa-bell"></i><span class="bell-count d-none" id="bellDot"></span></a>
-        <a href="#profile" class="user-chip"><span class="avatar" id="topAvatar"></span><span class="name small fw-semibold" id="topName"></span><i class="fa-solid fa-chevron-down small text-muted-2"></i></a>
-      </div>
-    </header>
+  <main class="main" id="main">
+    <div class="main-inner">
+      <!-- Top bar (rendered by Topbar()); on Home the hero carries these controls -->
+      <header class="topbar" id="topbar"></header>
 
-    <div id="view"></div>
+      <div id="view" tabindex="-1"></div>
 
-    <footer class="text-center text-muted-2 small mt-5">
-      © <span id="year"></span> Raahi · Explore More. Travel Smart. Discover Better.<br>
-      All prices are estimates · Accommodation listings are samples, not verified availability.
-    </footer>
+      <footer class="site-foot">
+        © <span id="year"></span> Raahi · Explore more. Travel smart. Discover better.<br>
+        All prices are estimates · Accommodation listings are samples, not verified availability.
+      </footer>
+    </div>
   </main>
 
   <!-- Generic modal -->
-  <div class="modal fade" id="appModal" tabindex="-1" aria-hidden="true">
+  <div class="modal fade" id="appModal" tabindex="-1" aria-labelledby="appModalTitle" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
       <div class="modal-content">
-        <div class="modal-header"><h5 class="modal-title" id="appModalTitle"></h5>
+        <div class="modal-header"><h2 class="modal-title h5" id="appModalTitle"></h2>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
         <div class="modal-body" id="appModalBody"></div>
         <div class="modal-footer" id="appModalFooter"></div>
@@ -78,43 +50,7 @@
     </div>
   </div>
 
-  <div class="toast-wrap" id="toastWrap"></div>
-
-  <!-- Friendly robot (SVG template) -->
-  <template id="robotTpl">
-    <svg class="robot" viewBox="0 0 200 230" xmlns="http://www.w3.org/2000/svg" aria-label="AI travel robot">
-      <defs>
-        <linearGradient id="rbBody" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfe0ff"/></linearGradient>
-        <linearGradient id="rbFace" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#0b1c46"/><stop offset="1" stop-color="#14306f"/></linearGradient>
-        <linearGradient id="rbBlue" x1="0" x2="1"><stop offset="0" stop-color="#2563eb"/><stop offset="1" stop-color="#38bdf8"/></linearGradient>
-      </defs>
-      <!-- antenna -->
-      <line x1="100" y1="22" x2="100" y2="40" stroke="#9fb7e8" stroke-width="4" stroke-linecap="round"/>
-      <circle cx="100" cy="18" r="7" fill="#38bdf8"><animate attributeName="opacity" values="1;.4;1" dur="1.6s" repeatCount="indefinite"/></circle>
-      <!-- ears -->
-      <rect x="28" y="66" width="16" height="34" rx="8" fill="url(#rbBlue)"/>
-      <rect x="156" y="66" width="16" height="34" rx="8" fill="url(#rbBlue)"/>
-      <!-- head -->
-      <rect x="38" y="38" width="124" height="90" rx="40" fill="url(#rbBody)"/>
-      <rect x="52" y="52" width="96" height="62" rx="28" fill="url(#rbFace)"/>
-      <ellipse class="eye" cx="80" cy="80" rx="10" ry="12" fill="#38bdf8"/>
-      <ellipse class="eye" cx="120" cy="80" rx="10" ry="12" fill="#38bdf8"/>
-      <circle cx="83" cy="76" r="3" fill="#fff"/><circle cx="123" cy="76" r="3" fill="#fff"/>
-      <path d="M86 98 Q100 108 114 98" stroke="#38bdf8" stroke-width="4" fill="none" stroke-linecap="round"/>
-      <!-- neck & body -->
-      <rect x="86" y="126" width="28" height="10" rx="4" fill="#9fb7e8"/>
-      <rect x="56" y="134" width="88" height="70" rx="28" fill="url(#rbBody)"/>
-      <circle cx="100" cy="166" r="16" fill="url(#rbBlue)"/>
-      <path d="M93 166 l14 -6 -4 6 4 6z" fill="#fff"/>
-      <!-- left arm -->
-      <rect x="34" y="142" width="22" height="48" rx="11" fill="url(#rbBody)"/>
-      <!-- right arm waving -->
-      <g class="wave-arm"><rect x="146" y="104" width="22" height="50" rx="11" fill="url(#rbBody)" transform="rotate(-25 157 150)"/><circle cx="171" cy="104" r="12" fill="url(#rbBody)"/></g>
-      <!-- legs -->
-      <rect x="72" y="200" width="20" height="22" rx="8" fill="#9fb7e8"/>
-      <rect x="108" y="200" width="20" height="22" rx="8" fill="#9fb7e8"/>
-    </svg>
-  </template>
+  <div class="toast-wrap" id="toastWrap" role="status" aria-live="polite"></div>
 
   <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
   <script src="vendor/chartjs/chart.umd.js"></script>
@@ -122,6 +58,10 @@
   <script src="js/storage.js"></script>
   <script src="js/planner.js"></script>
   <script src="js/chatbot.js"></script>
+  <script src="js/mock/uiMock.js"></script>
+  <script src="js/ui/icons.js"></script>
+  <script src="js/ui/components.js"></script>
+  <script src="js/ui/planningTeam.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

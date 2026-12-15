@@ -12,7 +12,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
 const img = (src, alt = "", cls = "") =>
   `<img src="${src}" alt="${esc(alt)}" class="${cls}" loading="lazy" onerror="this.onerror=null;this.alt='';this.src='${BLANK}';this.classList.add('img-fallback')">`;
-const bg = (src) => `background-image:url('${src}'), linear-gradient(135deg,#16295c,#2563eb 60%,#38bdf8)`;
+const bg = (src) => `background-image:url('${src}');background-color:#1E5B61`;
 const firstName = () => (Auth.currentUser()?.name || "Traveller").split(" ")[0];
 let charts = [];
 
@@ -38,8 +38,6 @@ const modal = {
   },
   close() { this.inst && this.inst.hide(); }
 };
-
-function robotSVG() { return $("#robotTpl").innerHTML; }
 
 function currentTrip() { return Trips.current(); }
 
@@ -68,31 +66,51 @@ function destBudgetPP(d) {
 }
 
 /* ---------------- Chrome (sidebar/topbar) ---------------- */
+/* Fills every user/trip/reminder slot in the sidebar, top bar and hero */
 function refreshChrome() {
   const u = Auth.currentUser();
   if (!u) return;
-  $("#topName").textContent = u.name.split(" ")[0];
-  $("#topAvatar").innerHTML = u.profile?.avatar ? `<img src="${u.profile.avatar}" alt="">` : esc(u.name[0].toUpperCase());
+  const first = u.name.split(" ")[0];
+  $$("[data-user-first]").forEach(el => { el.textContent = first; });
+  $$("[data-user-full]").forEach(el => { el.textContent = u.name; });
+  $$("[data-user-initial]").forEach(el => { el.textContent = (first[0] || "R").toUpperCase(); });
+  $$("[data-user-avatar]").forEach(el => { el.innerHTML = u.profile?.avatar ? `<img src="${u.profile.avatar}" alt="">` : esc(userInitials(u.name)); });
+  $$("[data-user-place]").forEach(el => { el.textContent = u.profile?.city || UI_MOCK.profileLocation; });
   const n = Trips.all().filter(t => t.status !== "Cancelled").length;
-  $("#tripCount").textContent = n || "";
+  $$("[data-trip-count]").forEach(el => { el.textContent = n || ""; });
   const pending = (currentTrip()?.reminders || []).filter(r => !r.done).length;
-  const bell = $("#bellDot");
-  bell.textContent = pending > 9 ? "9+" : pending || "";
-  bell.classList.toggle("d-none", !pending);
+  $$("[data-bell-count]").forEach(el => { el.textContent = pending > 9 ? "9+" : pending || ""; el.hidden = !pending; });
+  $$("[data-bell-link]").forEach(el => el.setAttribute("aria-label", pending ? `Trip reminders, ${pending} pending` : "Trip reminders"));
 }
 
 function initChrome() {
   $("#year").textContent = new Date().getFullYear();
-  $("#sidebarArt").setAttribute("style", bg(TTA_DATA.loginImage));
-  const sb = $("#sidebar"), bd = $("#sidebarBackdrop");
-  const close = () => { sb.classList.remove("open"); bd.classList.remove("show"); };
-  $("#menuToggle").addEventListener("click", () => { sb.classList.add("open"); bd.classList.add("show"); });
-  bd.addEventListener("click", close);
-  $$(".side-link", sb).forEach(a => a.addEventListener("click", close));
+  $("#sidebar").innerHTML = Sidebar();
+  $("#topbar").innerHTML = Topbar();
+  const sb = $("#sidebar"), bd = $("#sidebarBackdrop"), toggle = $("#menuToggle");
+  const open = () => {
+    sb.classList.add("open"); bd.classList.add("show");
+    toggle.setAttribute("aria-expanded", "true");
+    setTimeout(() => $("#sideClose").focus(), 60);
+  };
+  const close = (restoreFocus) => {
+    if (!sb.classList.contains("open")) return;
+    sb.classList.remove("open"); bd.classList.remove("show");
+    toggle.setAttribute("aria-expanded", "false");
+    if (restoreFocus) toggle.focus();
+  };
+  // The skip link must not change the hash (the router would treat it as a page)
+  $(".skip-link").addEventListener("click", (e) => { e.preventDefault(); $("#view").focus(); });
+  toggle.addEventListener("click", open);
+  $("#sideClose").addEventListener("click", () => close(true));
+  bd.addEventListener("click", () => close(true));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(true); });
+  sb.addEventListener("click", (e) => { if (e.target.closest("a")) close(false); });
+  window.matchMedia("(min-width: 900px)").addEventListener("change", (e) => { if (e.matches) close(false); });
   $("#logoutLink").addEventListener("click", (e) => {
     e.preventDefault();
-    modal.open('<i class="fa-solid fa-right-from-bracket text-gold me-2"></i>Logout', "<p class='mb-0'>Are you sure you want to log out? Your trips are saved in this browser.</p>",
-      `<button class="btn btn-glass" data-bs-dismiss="modal">Stay</button><button class="btn btn-gradient" id="confirmLogout">Logout</button>`, "");
+    modal.open("Log out", "<p class='mb-0'>Are you sure you want to log out? Your trips stay saved.</p>",
+      `<button class="btn btn-glass" data-bs-dismiss="modal">Stay</button><button class="btn btn-gradient" id="confirmLogout">Log out</button>`, "");
     $("#confirmLogout").onclick = () => { Auth.logout(); location.replace("index.html"); };
   });
   $("#topSearch").addEventListener("submit", (e) => {
@@ -102,9 +120,9 @@ function initChrome() {
   });
   document.addEventListener("trip:updated", () => {
     refreshChrome();
-    const tp = $("#tripPlanCard");
-    if (tp) tp.outerHTML = tripPlanCard();
+    Home.refreshTripAndTips();
   });
+  document.addEventListener("raahi:team", () => Home.refreshTripAndTips());
   refreshChrome();
 }
 
@@ -120,10 +138,17 @@ function render() {
   const fn = routes[page] || routes.home;
   charts.forEach(c => c.destroy()); charts = [];
   document.body.classList.toggle("is-home", fn === routes.home);
-  $$(".side-link").forEach(a => a.classList.toggle("active", a.dataset.page === (routes[page] ? page : "home")));
+  // "Roads & weather" opens the Travel guide at its roads section
+  const navKey = !routes[page] ? "home" : (page === "guide" && params.focus === "roads" ? "roads" : page);
+  $$("[data-page]").forEach(a => {
+    const on = a.dataset.page === navKey;
+    a.classList.toggle("active", on);
+    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
   const view = $("#view");
   view.innerHTML = `<div class="page">${fn.html(params)}</div>`;
   fn.init && fn.init(params);
+  refreshChrome();
   window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", render);
@@ -131,204 +156,161 @@ window.addEventListener("hashchange", render);
 /* =========================================================
    HOME
    ========================================================= */
-function tripPlanCard() {
-  const t = currentTrip();
-  if (!t || !t.budget) {
-    return `<div class="glass trip-plan-card" id="tripPlanCard">
-      <div class="card-title-row"><h6><i class="fa-solid fa-suitcase text-gold me-2"></i>Your Trip Plan</h6></div>
-      <div class="trip-plan-img" style="${bg(TTA_DATA.destinations[0].img)}"><span>No trip yet</span></div>
-      <p class="small text-muted-2">Chat with the AI assistant or use the planner to create your first trip.</p>
-      <a href="#plan" class="btn btn-gradient w-100 mt-auto"><i class="fa-solid fa-plus me-1"></i> Plan New Trip</a></div>`;
-  }
-  const d = findDest(t.destination);
-  return `<div class="glass trip-plan-card" id="tripPlanCard">
-    <div class="card-title-row"><h6><i class="fa-solid fa-suitcase text-gold me-2"></i>Your Trip Plan</h6><span class="status-badge status-${t.status === "Planning" ? "Planning" : "Active"}">${t.status === "Planning" ? "Draft" : "Active"}</span></div>
-    <div class="trip-plan-img" style="${bg(d.img)}"><span><i class="fa-solid fa-location-dot"></i> ${esc(d.name)}</span></div>
-    <ul class="trip-plan-list">
-      <li><i class="fa-solid fa-users"></i> People: ${t.people}</li>
-      <li><i class="fa-regular fa-calendar"></i> Duration: ${t.days} Days${t.startDate ? ` · ${t.startDate}` : ""}</li>
-      <li><i class="fa-solid fa-bed"></i> Stay: ${esc(t.budget.accUsed.name)}</li>
-      <li><i class="fa-solid ${t.budget.transportUsed.icon}"></i> ${esc(t.budget.transportUsed.label)}</li>
-    </ul>
-    <div class="cost-pill">Estimated Cost: <b>${fmtPKR(t.budget.low)} – ${fmtPKR(t.budget.high).replace("PKR ", "")}</b></div>
-    <a href="#itinerary" class="btn btn-gradient w-100 mt-3">View Full Itinerary <i class="fa-solid fa-arrow-right ms-1"></i></a>
-  </div>`;
-}
-
 function destCard(d) {
   const favs = Auth.currentUser()?.profile?.favourites || [];
+  const on = favs.includes(d.id);
   return `<div class="dest-card" data-dest="${d.id}">
     ${img(d.img, d.name)}
-    <button class="fav-btn ${favs.includes(d.id) ? "on" : ""}" data-fav="${d.id}" title="Favourite"><i class="fa-solid fa-heart"></i></button>
+    <button class="fav-btn ${on ? "on" : ""}" data-fav="${d.id}" aria-pressed="${on}" aria-label="Favourite: ${esc(d.name)}"><i class="fa-solid fa-heart" aria-hidden="true"></i></button>
     <span class="price">from ${destBudgetPP(d)}</span>
     <div class="overlay">
       <h6><i class="fa-solid fa-location-dot text-gold me-1"></i>${esc(d.name)}</h6>
       <div class="meta">${esc(d.tagline)} · ${esc(d.region)}</div>
       <div class="d-flex justify-content-between align-items-center mt-2">
         <small class="text-muted-2">${esc(d.bestTime)}</small>
-        <button class="btn btn-gradient btn-xs" data-explore="${d.id}">Explore <i class="fa-solid fa-arrow-right"></i></button>
+        <button class="btn btn-gradient btn-xs" data-explore="${d.id}">Explore<span class="visually-hidden"> ${esc(d.name)}</span> <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
       </div>
     </div></div>`;
 }
 
-/* Trip styles offered by the home "Plan Your Trip" card → planner presets */
-const HOME_STYLES = {
-  adventure: { label: "Adventure", icon: "fa-person-hiking", activities: ["adventure", "hiking", "mountains"], acc: "hotel" },
-  family: { label: "Family", icon: "fa-people-roof", activities: ["nature", "lakes", "peaceful"], acc: "guesthouse" },
-  budget: { label: "Budget", icon: "fa-wallet", activities: ["nature", "hiking"], acc: "hostel", transport: "bus" },
-  luxury: { label: "Luxury", icon: "fa-gem", activities: ["lakes", "photography", "peaceful"], acc: "hotel", transport: "car" }
-};
+const HOME_LANG_KEY = "raahi_lang";
 
-/* "2026-12-20", 5 → "20 – 24 Dec, 2026" (trip runs start … start + days - 1) */
-function fmtDateRange(start, days) {
-  const [y, m, d] = String(start || "").split("-").map(Number);
-  if (!y || !m || !d) return "Date not set";
-  const a = new Date(y, m - 1, d), b = new Date(y, m - 1, d + Math.max(1, Number(days) || 1) - 1);
-  const mon = (x) => x.toLocaleString("en-US", { month: "short" });
-  if (a.getFullYear() !== b.getFullYear()) return `${a.getDate()} ${mon(a)} ${a.getFullYear()} – ${b.getDate()} ${mon(b)} ${b.getFullYear()}`;
-  if (a.getMonth() !== b.getMonth()) return `${a.getDate()} ${mon(a)} – ${b.getDate()} ${mon(b)}, ${b.getFullYear()}`;
-  if (a.getDate() === b.getDate()) return `${a.getDate()} ${mon(a)}, ${a.getFullYear()}`;
-  return `${a.getDate()} – ${b.getDate()} ${mon(b)}, ${b.getFullYear()}`;
-}
+const Home = {
+  traveller: "friends",
+
+  lang() {
+    try { return localStorage.getItem(HOME_LANG_KEY) === "ur" ? "ur" : "en"; } catch (e) { return "en"; }
+  },
+  setLang(lang) {
+    try { localStorage.setItem(HOME_LANG_KEY, lang); } catch (e) { /* storage blocked */ }
+    applyHeroLang(lang, firstName());
+  },
+
+  /* The trip the home page shows: the current plan, else the next saved one */
+  trip() {
+    const cur = currentTrip();
+    if (cur && cur.budget && !["Cancelled", "Completed"].includes(cur.status)) return cur;
+    return Trips.all()
+      .filter(t => t.budget && (t.status === "Upcoming" || t.status === "Active"))
+      .sort((a, b) => (a.startDate || "9999").localeCompare(b.startDate || "9999"))[0] || null;
+  },
+
+  /* "Raahi noticed": built from the plan and the app's own data (not AI text) */
+  tips(trip) {
+    const T = TTA_DATA.travelTips;
+    if (!trip) return [
+      { text: T[4], link: "Roads & weather", href: "#guide?focus=roads" },
+      { text: T[1], link: "Health & safety", href: "#health" },
+      { text: T[3], link: "Travel guide", href: "#guide" }
+    ];
+    const d = findDest(trip.destination);
+    const v = trip.budget?.verdict;
+    const rem = (trip.reminders || []).find(r => !r.done);
+    const altitude = d ? Planner.healthAdvice(trip.health, d.id).find(x => x.startsWith(d.name + " is at")) : null;
+    return [
+      v ? { text: v.text, link: v.ok ? "See the breakdown" : "Adjust budget", href: "#budget" }
+        : { text: `No budget is set for your ${trip.destName} trip yet. Add one to check the plan fits.`, link: "Set a budget", href: "#budget" },
+      d ? { text: `${d.name}: ${d.weather}`, link: "Roads & weather", href: "#guide?focus=roads" }
+        : { text: T[4], link: "Roads & weather", href: "#guide?focus=roads" },
+      rem ? { text: `Still to do: ${rem.text}.`, link: "Trip manager", href: "#itinerary" }
+        : { text: altitude || T[1], link: "Health & safety", href: "#health" }
+    ];
+  },
+
+  message(text) {
+    const t = TRAVELLER_TYPES.find(x => x.id === Home.traveller) || TRAVELLER_TYPES[0];
+    return `${text} (travelling as: ${t.label.toLowerCase()})`;
+  },
+
+  /* Hero "Start planning", and the team's "Watch them plan" / "Run again" */
+  start({ fromTeam = false } = {}) {
+    const input = $("#heroPromptInput");
+    const text = input.value.trim();
+    if (!text) {
+      if (fromTeam && PlanningTeam.state?.lastPrompt) return PlanningTeam.run(PlanningTeam.state.lastPrompt);
+      input.setAttribute("aria-invalid", "true");
+      input.focus();
+      toast("Tell Raahi where, when and with whom, e.g. 5 days in Skardu, 4 friends.", "info");
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    if (Backend.ai && !fromTeam) {
+      const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      $("#teamCard")?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    }
+    PlanningTeam.run(Home.message(text));
+  },
+
+  refreshTripAndTips() {
+    const tripEl = $("#homeTrip"), tipsEl = $("#homeTips");
+    if (!tripEl || !tipsEl) return;
+    const typed = $("#tipsAskInput")?.value || "";
+    const focused = document.activeElement?.id === "tipsAskInput";
+    const trip = Home.trip();
+    tripEl.outerHTML = TripCard(trip, { loading: !trip && PlanningTeam.isBusy() });
+    tipsEl.outerHTML = TipsCard(Home.tips(trip));
+    if (typed) $("#tipsAskInput").value = typed;
+    if (focused) $("#tipsAskInput").focus();
+  }
+};
 
 routes.home = {
   html() {
-    const t = currentTrip();
-    const D = TTA_DATA, art = D.homeImages || {};
-    const upcoming = Trips.all().filter(x => x.status === "Upcoming" || x.status === "Active").slice(0, 2);
-    const top = [...D.destinations].sort((a, b) => (b.rating || 0) - (a.rating || 0)).slice(0, 3);
-    const places = D.destinations.length + Object.values(D.attractions).reduce((n, list) => n + list.length, 0);
-    const days = [...new Set([3, 5, 7, 10, 14, t?.days].filter(Boolean))].sort((a, b) => a - b);
-    const style = "adventure";
-    const tools = [
-      ["#guide", "fa-cloud-sun", "Weather<br>Check", "sky"],
-      ["#guide", "fa-road", "Road<br>Status", "amber"],
-      ["#budget", "fa-calculator", "Expense<br>Calculator", "violet"],
-      ["#health", "fa-suitcase-rolling", "Packing<br>Guide", "peach"]
-    ];
+    const trip = Home.trip();
+    const top = [...TTA_DATA.destinations].sort((a, b) => (b.rating || 0) - (a.rating || 0)).slice(0, 4);
     return `
-    <div class="home-dashboard">
-      <section class="home-hero" style="${bg(art.hero || D.heroImage)}">
-        <div class="home-hero-body">
-          <div class="home-hero-copy">
-            <h1><span class="hello">Welcome to</span><span class="brandline"><b>Raahi</b> <em>Travel Agency</em></span></h1>
-            <p class="lead-line">Your Smart Travel Partner for Northern Pakistan</p>
-            <p class="sub-line">Plan your perfect trip with the power of AI <span aria-hidden="true">✨</span></p>
-            <a class="btn home-cta" href="#plan"><i class="fa-solid fa-paper-plane me-2"></i>Start Planning</a>
-          </div>
-          <div class="home-hero-script" aria-hidden="true">Dream it…<br><span>Plan it…</span><br>Travel it… <i class="fa-regular fa-heart"></i></div>
+    <div class="home">
+      ${Hero({ traveller: Home.traveller })}
+      ${PlanningTeam.html()}
+      <div class="home-row">
+        ${TripCard(trip, { loading: !trip && PlanningTeam.isBusy() })}
+        ${TipsCard(Home.tips(trip))}
+      </div>
+      <section class="explore" aria-labelledby="exploreTitle">
+        <div class="section-head">
+          <div><h2 class="card-h" id="exploreTitle">Explore the north</h2><p class="muted small mb-0">Road status is sample data until live feeds are connected.</p></div>
+          <a class="link-teal" href="#destinations">See all places${svgIcon("arrowRight", { size: 16 })}</a>
         </div>
-        <div class="home-benefits">
-          <div><span class="tile tone-blue"><i class="fa-solid fa-mountain-sun"></i></span><span><b>${Math.max(10, Math.floor(places / 10) * 10)}+</b><small>Amazing Places</small></span></div>
-          <div><span class="tile tone-sky"><i class="fa-solid fa-users"></i></span><span><b>Smart AI Planner</b><small>Personalized Trips</small></span></div>
-          <div><span class="tile tone-green"><i class="fa-solid fa-shield-halved"></i></span><span><b>Real-Time Updates</b><small>Weather & Road Status</small></span></div>
-          <div><span class="tile tone-pink"><i class="fa-solid fa-heart"></i></span><span><b>Travel Smart</b><small>Safe & Happy</small></span></div>
-        </div>
+        <div class="dest-grid">${top.map(DestinationCard).join("")}</div>
       </section>
-
-      <div class="home-main-grid">
-        <section class="home-panel plan-panel">
-          <div class="panel-head"><span class="ph-ico tone-blue"><i class="fa-solid fa-map-location-dot"></i></span><h5>Plan Your Trip</h5></div>
-          <div class="style-tabs" role="radiogroup" aria-label="Trip style">
-            ${Object.entries(HOME_STYLES).map(([id, s]) => `<button type="button" class="style-tab ${id === style ? "active" : ""}" role="radio" aria-checked="${id === style}" data-style="${id}"><i class="fa-solid ${s.icon}"></i>${s.label}</button>`).join("")}
-          </div>
-          <div class="plan-body">
-            <form id="quickPlanForm" class="plan-form">
-              <label class="home-field-label" for="quickDestination"><i class="fa-solid fa-location-dot"></i> Destination</label>
-              <select class="form-select" id="quickDestination" name="destination" required>
-                ${D.destinations.map(d => `<option value="${d.id}" ${d.id === (t?.destination || "skardu") ? "selected" : ""}>${esc(d.name)}</option>`).join("")}
-              </select>
-              <label class="home-field-label" for="quickDays"><i class="fa-regular fa-calendar"></i> Number of Days</label>
-              <select class="form-select" id="quickDays" name="days">${days.map(n => `<option value="${n}" ${n === (t?.days || 5) ? "selected" : ""}>${n} Days</option>`).join("")}</select>
-              <label class="home-field-label" for="quickBudget"><i class="fa-solid fa-wallet"></i> Budget (PKR)</label>
-              <select class="form-select" id="quickBudget" name="budget"><option value="30000">30,000 – 80,000</option><option value="80000">80,000 – 150,000</option><option value="150000">150,000+</option></select>
-              <button type="submit" class="btn btn-gradient w-100"><i class="fa-solid fa-paper-plane me-1"></i> Plan My Trip</button>
-            </form>
-            <div class="plan-photo" style="${bg(art.planner || D.destinations[0].img)}" role="img" aria-label="Hiker looking at snowy mountains"></div>
-          </div>
-        </section>
-
-        <section class="home-panel dest-panel">
-          <div class="panel-head"><span class="ph-ico tone-sky"><i class="fa-solid fa-mountain-sun"></i></span><h5>Explore Top Destinations</h5><a href="#destinations" class="head-link">View All <i class="fa-solid fa-arrow-right"></i></a></div>
-          <div class="home-dest-grid">${top.map(d => `<button type="button" class="home-dest-card" data-dest="${d.id}" aria-label="${esc(d.name)}: see details">
-            ${img(d.img, d.name)}
-            <span class="home-dest-caption"><b><i class="fa-solid fa-location-dot"></i> ${esc(d.name)}</b>${d.rating ? `<span class="home-dest-rating"><i class="fa-solid fa-star"></i> ${d.rating}</span>` : ""}</span>
-          </button>`).join("")}</div>
-        </section>
-
-        <section class="home-panel home-ai-panel">
-          <div class="panel-head"><span class="ph-ico tone-glow"><i class="fa-solid fa-robot"></i></span><div><h5>AI Travel Assistant</h5><small class="ai-online"><span class="online-dot"></span>Online</small></div><a href="#assistant" class="head-link" aria-label="Open the full AI assistant"><i class="fa-solid fa-up-right-from-square"></i></a></div>
-          <div class="ai-stage">
-            <div class="ai-bubble-row">
-              <span class="home-bot-icon"><i class="fa-solid fa-robot"></i></span>
-              <p class="ai-bubble"><b>Hello ${esc(firstName())}! 👋</b><br>Where would you like to go? Tell me your destination, days, or budget and I’ll plan the best trip for you.</p>
-            </div>
-            <div class="ai-robot" aria-hidden="true">${robotSVG()}</div>
-          </div>
-          <div class="ai-chips">
-            ${top.map(d => `<button type="button" class="ai-chip" data-ask-dest="${esc(d.name)}"><i class="fa-solid fa-location-dot"></i> ${esc(d.name)}</button>`).join("")}
-            <a href="#destinations" class="ai-chip"><i class="fa-solid fa-ellipsis"></i> More…</a>
-          </div>
-          <form class="ai-ask" id="homeAsk" autocomplete="off">
-            <input type="text" name="q" maxlength="500" placeholder="Ask me anything…" aria-label="Ask the AI travel assistant">
-            <button type="submit" class="chat-send" aria-label="Send"><i class="fa-solid fa-paper-plane"></i></button>
-          </form>
-        </section>
-      </div>
-
-      <div class="home-bottom-grid">
-        <section class="home-panel upcoming-panel">
-          <div class="panel-head"><span class="ph-ico tone-amber"><i class="fa-solid fa-suitcase-rolling"></i></span><h5>Your Upcoming Trips</h5><a href="#trips" class="head-link">View All <i class="fa-solid fa-arrow-right"></i></a></div>
-          ${upcoming.length ? upcoming.map(x => `<a href="#itinerary" data-open-trip="${esc(x.id)}" class="upcoming-trip-row">
-            ${img(findDest(x.destination)?.img || D.heroImage, x.destName)}
-            <span class="ut-info"><b>${esc(x.destName)} ${(x.activities || []).includes("adventure") ? "Adventure " : ""}Trip</b><small><i class="fa-regular fa-calendar me-1"></i>${fmtDateRange(x.startDate, x.days)}</small><span class="status-badge status-${esc(x.status)}">${esc(x.status)}</span></span>
-          </a>`).join("") : `<div class="home-empty-trip"><i class="fa-regular fa-calendar-plus"></i><span>No upcoming trips yet.</span><a href="#plan">Plan a trip</a></div>`}
-        </section>
-
-        <section class="home-panel tools-panel">
-          <div class="panel-head"><span class="ph-ico tone-violet"><i class="fa-solid fa-toolbox"></i></span><h5>Travel Tools</h5></div>
-          <div class="home-tools-grid">${tools.map(([href, icon, label, tone]) => `<a href="${href}" class="tool-${tone}"><span class="tool-ico"><i class="fa-solid ${icon}"></i></span><span>${label}</span></a>`).join("")}</div>
-        </section>
-
-        <section class="home-panel why-panel">
-          <div class="why-copy">
-            <div class="panel-head"><span class="ph-ico tone-green"><i class="fa-solid fa-circle-check"></i></span><h5>Why Choose Raahi?</h5></div>
-            <ul class="why-list">
-              <li><i class="fa-solid fa-circle-check"></i> AI Powered Planning</li>
-              <li><i class="fa-solid fa-circle-check"></i> Real-Time Updates</li>
-              <li><i class="fa-solid fa-circle-check"></i> Northern Pakistan Focus</li>
-              <li><i class="fa-solid fa-circle-check"></i> Budget Friendly</li>
-            </ul>
-          </div>
-          <div class="why-photo" style="${bg(art.explore || D.loginImage)}"><span>Let’s Explore<br>the North!</span></div>
-        </section>
-      </div>
     </div>`;
   },
   init() {
-    const form = $("#quickPlanForm");
-    const tabs = $$(".style-tab");
-    tabs.forEach(tab => tab.addEventListener("click", () => tabs.forEach(x => {
-      x.classList.toggle("active", x === tab);
-      x.setAttribute("aria-checked", x === tab);
-    })));
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const fd = new FormData(form);
-      const s = HOME_STYLES[$(".style-tab.active")?.dataset.style] || HOME_STYLES.adventure;
-      const params = new URLSearchParams({ dest: fd.get("destination"), days: fd.get("days"), budget: fd.get("budget"), activities: s.activities.join(","), acc: s.acc });
-      if (s.transport) params.set("transport", s.transport);
-      location.hash = "#plan?" + params.toString();
+    const root = $(".home");
+    applyHeroLang(Home.lang(), firstName());
+    mountLiveConditions($("#liveGrid"), $("#liveMeta"), $("#liveTitle"));
+    root.addEventListener("submit", (e) => {
+      const f = e.target;
+      if (f.id === "heroSearch") {
+        e.preventDefault();
+        const q = $("#heroSearchInput").value.trim();
+        location.hash = "#destinations" + (q ? "?q=" + encodeURIComponent(q) : "");
+      } else if (f.id === "heroPrompt") {
+        e.preventDefault();
+        Home.start();
+      } else if (f.id === "tipsAsk") {
+        e.preventDefault();
+        const input = f.elements.q, q = input.value.trim();
+        if (q) askAssistant(q); else input.focus();
+      }
     });
-    $$("[data-ask-dest]").forEach(b => b.addEventListener("click", () => askAI(b.dataset.askDest)));
-    $("#homeAsk").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const input = e.currentTarget.elements.q;
-      const q = input.value.trim();
-      if (q) askAssistant(q); else input.focus();
+    root.addEventListener("click", (e) => {
+      const lang = e.target.closest("[data-lang]");
+      if (lang) { Home.setLang(lang.dataset.lang); return; }
+      const trav = e.target.closest("[data-trav]");
+      if (trav) {
+        Home.traveller = trav.dataset.trav;
+        $$("[data-trav]", root).forEach(b => b.setAttribute("aria-pressed", String(b === trav)));
+        return;
+      }
+      const run = e.target.closest("#teamRun");
+      if (run) { if (run.getAttribute("aria-disabled") !== "true") Home.start({ fromTeam: true }); return; }
+      const open = e.target.closest("[data-open-trip]");
+      if (open) { Trips.setCurrent(open.dataset.openTrip); return; }
+      const dest = e.target.closest("[data-dest]");
+      if (dest) openDestination(dest.dataset.dest);
     });
-    bindDestCards($(".home-dashboard"));
-    $$("[data-open-trip]").forEach(a => a.addEventListener("click", () => Trips.setCurrent(a.dataset.openTrip)));
+    $("#heroPromptInput").addEventListener("input", (e) => e.target.removeAttribute("aria-invalid"));
   }
 };
 
@@ -340,7 +322,8 @@ function bindDestCards(root = document) {
     favs = favs.includes(b.dataset.fav) ? favs.filter(x => x !== b.dataset.fav) : [...favs, b.dataset.fav];
     Auth.updateUser({ profile: { favourites: favs } });
     b.classList.toggle("on");
-    toast(b.classList.contains("on") ? "Added to favourites ❤️" : "Removed from favourites", "info");
+    b.setAttribute("aria-pressed", String(b.classList.contains("on")));
+    toast(b.classList.contains("on") ? "Added to favourites" : "Removed from favourites", "info");
   }));
   $$("[data-dest]", root).forEach(c => c.addEventListener("click", () => openDestination(c.dataset.dest)));
 }
@@ -426,7 +409,7 @@ function answersPanel() {
         <span class="flex-grow-1 ${a[k] === undefined ? "text-muted-2" : ""}">${a[k] === undefined ? "—" : esc(Chat.label(k, a[k]))}</span>
         ${a[k] !== undefined ? `<button class="btn btn-glass btn-xs" data-change="${k}" title="Change"><i class="fa-solid fa-pen"></i></button>` : ""}
       </div>`).join("")}
-    <p class="estimate-note mt-3 mb-0"><i class="fa-solid fa-circle-info me-1"></i>Tip: type “change days to 7” or click ✏️ to edit any answer.</p>
+    <p class="estimate-note mt-3 mb-0"><i class="fa-solid fa-circle-info me-1"></i>Tip: type “change days to 7”, or use the edit button next to any answer.</p>
   </div>`;
 }
 
@@ -434,8 +417,8 @@ routes.assistant = {
   html() {
     return `
     <div class="d-flex align-items-center gap-3 mb-3">
-      <div class="robot-mini" style="width:70px">${robotSVG()}</div>
-      <div><h3 class="fw-bold mb-0">AI Travel Assistant</h3><small class="text-muted-2"><span class="online-dot"></span>Your personal travel manager, available 24/7</small>
+      <span class="page-head-ico">${svgIcon("message", { size: 24 })}</span>
+      <div><h3 class="fw-bold mb-0">Ask Raahi</h3><small class="text-muted-2"><span class="online-dot"></span>Your AI travel assistant, available 24/7</small>
         <div class="mt-1">${Backend.ai ? `<span class="badge bg-gold-soft"><i class="fa-solid fa-bolt me-1"></i>Real AI agent · live web search · Urdu / English</span>` : `<span class="badge bg-secondary" title="Run backend/app.py with an ANTHROPIC_API_KEY to enable the real AI agent">Offline demo assistant</span>`}</div></div>
     </div>
     <div class="row g-4">
@@ -558,7 +541,7 @@ routes.plan = {
       Trips.save(trip);
       Trips.setCurrent(trip.id);
       refreshChrome();
-      toast(old ? "Trip updated ✅" : `Your ${d.name} plan is ready! 🎉`, "success");
+      toast(old ? "Trip updated." : `Your ${d.name} plan is ready.`, "success");
       location.hash = "#itinerary";
     });
     preview();
@@ -630,8 +613,8 @@ routes.hotels = {
         <select class="form-select" id="hSort"><option value="rating">Top rated</option><option value="low">Price: low → high</option><option value="high">Price: high → low</option></select>
       </div>
     </div>
-    <div class="alert py-2 small" style="background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.4);color:#fde68a">
-      <i class="fa-solid fa-triangle-exclamation me-1"></i> <b>Sample listings.</b> These are demo accommodations with estimated prices — not verified availability. Real availability will come from booking partners via the backend.</div>
+    <div class="notice notice-warn small mb-3">
+      <i class="fa-solid fa-triangle-exclamation me-1" aria-hidden="true"></i> <b>Sample listings.</b> These are demo accommodations with estimated prices — not verified availability. Real availability will come from booking partners via the backend.</div>
     <div class="filter-bar" id="hTypes">
       <button class="chip ${!type ? "active" : ""}" data-type="">All</button>
       ${TTA_DATA.accommodationTypes.map(a => `<button class="chip ${type === a.id ? "active" : ""}" data-type="${a.id}"><i class="fa-solid ${a.icon}"></i> ${a.label}</button>`).join("")}
@@ -696,11 +679,11 @@ routes.hotels = {
       const row = (label, fn) => `<tr><th>${label}</th>${items.map(h => `<td>${fn(h)}</td>`).join("")}</tr>`;
       modal.open('<i class="fa-solid fa-code-compare text-gold me-2"></i>Compare accommodation', `
         <div class="table-responsive"><table class="table table-dark-glass align-middle">
-        <thead><tr><th></th>${items.map(h => `<th class="text-white">${esc(h.name)}</th>`).join("")}</tr></thead><tbody>
+        <thead><tr><th></th>${items.map(h => `<th class="text-ink">${esc(h.name)}</th>`).join("")}</tr></thead><tbody>
         ${row("Photo", h => `<div style="width:130px;height:80px">${img(h.img, h.name, "w-100 h-100 object-fit-cover rounded")}</div>`)}
         ${row("Type", h => h.type)}
         ${row("Price", h => `<b class="text-gold">${fmtPKR(h.price)}</b>/${h.perBed ? "bed" : "night"}`)}
-        ${row("Rating", h => `⭐ ${h.rating}`)}
+        ${row("Rating", h => `${h.rating} / 5`)}
         ${row("Guests", h => h.perBed ? "1 per bed" : `Up to ${h.guests}/room`)}
         ${row("Facilities", h => h.facilities.join(", "))}
         ${row("", h => `<button class="btn btn-gold btn-sm" data-pick="${h.id}">Select</button>`)}
@@ -717,7 +700,7 @@ function showHotel(h) {
     <div class="row g-3">
       <div class="col-md-7">
         <p class="mb-1"><i class="fa-solid fa-location-dot text-sky me-1"></i>${esc(h.location)}</p>
-        <p class="rating mb-2"><i class="fa-solid fa-star"></i> ${h.rating} / 5 · <span class="text-capitalize text-white">${h.type}</span></p>
+        <p class="rating mb-2"><i class="fa-solid fa-star"></i> ${h.rating} / 5 · <span class="text-capitalize text-ink">${h.type}</span></p>
         <h6 class="fw-bold mt-3">Facilities</h6>
         <div>${h.facilities.map(f => `<span class="facility">${esc(f)}</span>`).join("")}</div>
         <h6 class="fw-bold mt-3">Policies (typical)</h6>
@@ -768,8 +751,14 @@ routes.guide = {
     return `
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
       <div><h3 class="fw-bold mb-0">Travel Guide</h3><small class="text-muted-2">Transport recommendations, tips and destination info</small></div>
+      <label class="visually-hidden" for="gDest">Destination</label>
       <select class="form-select" style="max-width:220px" id="gDest">${TTA_DATA.destinations.map(x => `<option value="${x.id}" ${x.id === dest ? "selected" : ""}>${x.name}</option>`).join("")}</select>
     </div>
+    <section class="r-card mb-4" id="roads" aria-labelledby="roadsTitle">
+      <div class="card-head mb-3"><h2 class="card-h" id="roadsTitle">Roads & weather</h2><span id="roadsMeta"></span></div>
+      <div class="live-grid on-light" id="roadsGrid"></div>
+      <p class="estimate-note mt-3 mb-0">Mountain roads change fast. Confirm with local police or your hotel before you drive.</p>
+    </section>
     <h5 class="section-title"><i class="fa-solid fa-bus"></i> Getting to ${esc(d.name)} <small class="text-muted-2 fw-normal fs-6">for ${people} traveller(s), round trip from Islamabad (~${d.distanceKm} km)</small></h5>
     <div class="row g-3 mb-4">${opts.map(o => `
       <div class="col-sm-6 col-xl-3"><div class="glass p-3 h-100 ${o.id === rec.id ? "item-card selected" : ""}" style="${o.unavailable ? "opacity:.55" : ""}">
@@ -795,6 +784,7 @@ routes.guide = {
     </div>`;
   },
   init() {
+    mountLiveConditions($("#roadsGrid"), $("#roadsMeta"));
     $("#gDest").addEventListener("change", (e) => location.hash = "#guide?dest=" + e.target.value);
     $$("[data-use-transport]").forEach(b => b.onclick = () => {
       const t = rebuild(currentTrip(), { transport: b.dataset.useTransport });
@@ -1038,7 +1028,7 @@ routes.itinerary = {
     const commit = (msg) => { persistTrip(t); if (msg) toast(msg, "success"); render(); };
     $("#saveTrip")?.addEventListener("click", () => {
       t.status = "Upcoming"; Trips.save(t); Trips.setCurrent(t.id); refreshChrome();
-      toast("Trip saved to My Trips ✈️", "success"); render();
+      toast("Trip saved to My Trips.", "success"); render();
     });
     $("#printTrip").onclick = () => window.print();
     $("#regenIt").onclick = () => { if (confirm("Regenerate the itinerary? Your edits to activities will be replaced.")) { t.itinerary = Planner.itinerary(t); commit("Itinerary regenerated."); } };
@@ -1118,8 +1108,8 @@ routes.budget = {
         charts.forEach(c => c.destroy());
         charts = [new Chart($("#bChart"), {
           type: "doughnut",
-          data: { labels: b.breakdown.map(x => x.key), datasets: [{ data: b.breakdown.map(x => x.value), backgroundColor: b.breakdown.map(x => x.color), borderColor: "#0a1530", borderWidth: 2 }] },
-          options: { maintainAspectRatio: false, cutout: "62%", plugins: { legend: { position: "bottom", labels: { color: "#c3d0ee", boxWidth: 10, font: { size: 10 } } }, tooltip: { callbacks: { label: (c) => `${c.label}: ${fmtPKR(c.raw)}` } } } }
+          data: { labels: b.breakdown.map(x => x.key), datasets: [{ data: b.breakdown.map(x => x.value), backgroundColor: b.breakdown.map(x => x.color), borderColor: "#FFFFFF", borderWidth: 2 }] },
+          options: { maintainAspectRatio: false, cutout: "62%", plugins: { legend: { position: "bottom", labels: { color: "#3A4558", boxWidth: 10, font: { size: 11, family: "Inter" } } }, tooltip: { callbacks: { label: (c) => `${c.label}: ${fmtPKR(c.raw)}` } } } }
         })];
       }
     };
@@ -1259,7 +1249,7 @@ routes.profile = {
           interests: fd.getAll("interests"), favourites: fd.getAll("favourites"), diet: fd.get("diet").trim(), health: fd.get("health").trim()
         }
       });
-      refreshChrome(); toast("Profile saved ✅", "success"); render();
+      refreshChrome(); toast("Profile saved.", "success"); render();
     });
   }
 };
@@ -1325,7 +1315,7 @@ function applySettings() {
   const s = Settings.get();
   let st = $("#settingsStyle");
   if (!st) { st = document.createElement("style"); st.id = "settingsStyle"; document.head.appendChild(st); }
-  st.textContent = `${s.voice ? "" : "#chatMic{display:none!important}"} ${s.notifications ? "" : "#bellDot{display:none!important}"}`;
+  st.textContent = `${s.voice ? "" : "#chatMic{display:none!important}"} ${s.notifications ? "" : ".bell-count{display:none!important}"}`;
 }
 
 /* ---------------- Boot ---------------- */
