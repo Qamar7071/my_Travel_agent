@@ -171,13 +171,90 @@ function mountLiveConditions(grid, meta, title) {
 }
 
 /* ---------------- Hero ---------------- */
-// Decorative background photo (alt=""), with a scrim so hero text stays readable.
-// If the photo fails to load, the solid --hero colour shows instead.
-const HERO_PHOTO = `<img class="hero-photo" src="css/img/hero-north.jpg"
-      srcset="css/img/hero-north-960.jpg 960w, css/img/hero-north.jpg 1672w"
-      sizes="(max-width: 899.98px) 100vw, 1120px" width="1672" height="941"
-      alt="" fetchpriority="high" decoding="async" onerror="this.remove()">
+// Rotating background photos (decorative, alt=""), with a scrim so hero text stays readable.
+// Slide 1 is the bundled photo; the others are the destination photos, loaded only when shown.
+// If a photo fails to load it leaves the rotation, and the solid --hero colour shows behind.
+function heroSlides() {
+  const local = { src: "css/img/hero-north.jpg", srcset: "css/img/hero-north-960.jpg 960w, css/img/hero-north.jpg 1672w", place: "Northern Pakistan", dest: "" };
+  const dests = TTA_DATA.destinations.map(d => ({ src: d.img.replace(/w=\d+/, "w=1800"), place: `${d.name}, ${d.region}`, dest: d.id }));
+  return [local, ...dests];
+}
+function HeroSlides() {
+  const slides = heroSlides();
+  return `<div class="hero-slides" aria-hidden="true">
+      ${slides.map((s, i) => `<img class="hero-photo${i === 0 ? " is-active" : ""}" ${i === 0
+        ? `src="${s.src}" srcset="${s.srcset}" sizes="(max-width: 899.98px) 100vw, 1120px" fetchpriority="high"`
+        : `data-src="${esc(s.src)}"`} width="1672" height="941" alt="" decoding="async" data-slide="${i}" data-place="${esc(s.place)}" data-slide-dest="${s.dest}">`).join("")}
+    </div>
     <div class="hero-scrim" aria-hidden="true"></div>`;
+}
+function HeroStrip() {
+  const slides = heroSlides();
+  return `<div class="hero-strip">
+      <button type="button" class="place-pill" id="heroPlace" title="Open this place">${svgIcon("mapPin", { size: 16 })}<span data-place-text>${esc(slides[0].place)}</span></button>
+      <div class="slide-ctrls">
+        <div class="slide-dots" role="group" aria-label="Background photos">
+          ${slides.map((s, i) => `<button type="button" class="slide-dot" data-goto="${i}" aria-label="Photo ${i + 1}: ${esc(s.place)}" aria-pressed="${i === 0}"><span></span></button>`).join("")}
+        </div>
+        <button type="button" class="slide-pause" id="heroPause" aria-label="Pause photos" aria-pressed="false">
+          <svg class="ico ico-pause" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+          <svg class="ico ico-play" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg>
+        </button>
+      </div>
+    </div>`;
+}
+
+/* Quick trip bar: Where · Start date · Days · Travellers (like a booking search bar) */
+function QuickTripBar() {
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  return `<form class="quick-bar" id="heroQuick" novalidate aria-label="Quick trip planner">
+      <label class="qb-field">
+        <span class="qb-label">Where</span>
+        <select name="dest" class="qb-input">
+          ${TTA_DATA.destinations.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join("")}
+        </select>
+      </label>
+      <label class="qb-field">
+        <span class="qb-label">Start date</span>
+        <input type="date" name="start" class="qb-input" min="${today}">
+      </label>
+      <label class="qb-field qb-narrow">
+        <span class="qb-label">Days</span>
+        <select name="days" class="qb-input">${[2, 3, 4, 5, 6, 7, 8, 10, 14].map(n => `<option${n === 5 ? " selected" : ""}>${n}</option>`).join("")}</select>
+      </label>
+      <label class="qb-field qb-narrow">
+        <span class="qb-label">Travellers</span>
+        <select name="people" class="qb-input">${Array.from({ length: 12 }, (_, i) => i + 1).map(n => `<option${n === 4 ? " selected" : ""}>${n}</option>`).join("")}</select>
+      </label>
+      <button type="submit" class="qb-go">${svgIcon("search", { size: 18 })}<span>Plan my trip</span></button>
+    </form>`;
+}
+
+/* Floating help desk (bottom right), opens Ask Raahi */
+function HelpDock() {
+  return `<div class="help-dock" id="helpDock">
+      <div class="help-bubble" id="helpBubble" role="note">
+        <button type="button" class="help-x" id="helpClose" aria-label="Hide message">${svgIcon("close", { size: 14 })}</button>
+        <b>Trip plan karna hai?</b>
+        <p>Ask Raahi by voice or text, in Urdu or English. Answers in seconds.</p>
+      </div>
+      <a class="help-btn" href="#assistant">
+        <span class="help-ico">${svgIcon("message", { size: 18 })}<i class="help-live" aria-hidden="true"></i></span>
+        Ask Raahi
+      </a>
+    </div>`;
+}
+
+/* Region filter chips with counts (for Explore the north) */
+function RegionChips(active = "all") {
+  const counts = {};
+  TTA_DATA.destinations.forEach(d => { counts[d.region] = (counts[d.region] || 0) + 1; });
+  const chip = (id, label, n) => `<button type="button" class="r-chip" data-region="${esc(id)}" aria-pressed="${id === active}">${esc(label)}<span class="r-count">${n}</span></button>`;
+  return `<div class="region-chips" role="group" aria-label="Filter by region">
+      ${chip("all", "All places", TTA_DATA.destinations.length)}
+      ${Object.entries(counts).map(([r, n]) => chip(r, r, n)).join("")}
+    </div>`;
+}
 
 const HERO_TEXT = {
   en: {
@@ -206,7 +283,7 @@ const TRAVELLER_TYPES = [
 function Hero({ traveller }) {
   return `
   <section class="home-hero" aria-labelledby="heroTitle">
-    ${HERO_PHOTO}
+    ${HeroSlides()}
     <div class="hero-inner">
       <div class="hero-top">
         <form class="glass-field hero-search" id="heroSearch" role="search">
@@ -224,6 +301,8 @@ function Hero({ traveller }) {
         </div>
       </div>
 
+      ${HeroStrip()}
+
       <div class="hero-body">
         <div class="hero-copy">
           <div class="hero-text" id="heroText">
@@ -233,6 +312,9 @@ function Hero({ traveller }) {
           </div>
           <form class="prompt-box" id="heroPrompt" novalidate>
             <label class="visually-hidden" for="heroPromptInput">Describe your trip: where, when, with whom and your budget</label>
+            <button type="button" class="mic-btn" id="heroMic" aria-label="Speak your trip" aria-pressed="false" hidden>
+              <svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+            </button>
             <input id="heroPromptInput" name="q" type="text" maxlength="500" autocomplete="off" aria-describedby="heroPromptHint">
             <button type="submit" class="r-btn r-btn-primary r-btn-lg" data-hero="cta"></button>
           </form>
@@ -246,6 +328,8 @@ function Hero({ traveller }) {
         </div>
         <p class="hero-tagline" aria-hidden="true"><span>Dream it…</span><span class="accent">Plan it…</span><span>Travel it…</span></p>
       </div>
+
+      ${QuickTripBar()}
 
       <div class="hero-live">
         <div class="live-head"><h2 class="live-title" id="liveTitle">Roads & weather</h2><span id="liveMeta"></span></div>

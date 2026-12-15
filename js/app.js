@@ -122,6 +122,7 @@ function initChrome() {
     refreshChrome();
     Home.refreshTripAndTips();
   });
+  mountHelpDock();
   document.addEventListener("raahi:team", () => Home.refreshTripAndTips());
   refreshChrome();
 }
@@ -137,7 +138,9 @@ function render() {
   const { page, params } = parseHash();
   const fn = routes[page] || routes.home;
   charts.forEach(c => c.destroy()); charts = [];
+  HeroShow.stop();
   document.body.classList.toggle("is-home", fn === routes.home);
+  document.body.classList.toggle("is-chat", page === "assistant");
   // "Roads & weather" opens the Travel guide at its roads section
   const navKey = !routes[page] ? "home" : (page === "guide" && params.focus === "roads" ? "roads" : page);
   $$("[data-page]").forEach(a => {
@@ -177,6 +180,24 @@ const HOME_LANG_KEY = "raahi_lang";
 
 const Home = {
   traveller: "friends",
+  region: "all",
+
+  /* Destinations for the Explore grid: best rated first, filtered by region chip */
+  places() {
+    const all = [...TTA_DATA.destinations].sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    return Home.region === "all" ? all.slice(0, 4) : all.filter(d => d.region === Home.region);
+  },
+
+  /* Quick bar → a plain-language request for the planning team */
+  quickPlan(form) {
+    const d = findDest(form.elements.dest.value);
+    const days = form.elements.days.value, people = Number(form.elements.people.value);
+    const start = form.elements.start.value;
+    const when = start ? ` from ${new Date(start + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}` : "";
+    const input = $("#heroPromptInput");
+    input.value = `${days} days in ${d ? d.name : form.elements.dest.value}${when}, ${people} ${people === 1 ? "person" : "people"}`;
+    Home.start();
+  },
 
   lang() {
     try { return localStorage.getItem(HOME_LANG_KEY) === "ur" ? "ur" : "en"; } catch (e) { return "en"; }
@@ -257,7 +278,6 @@ const Home = {
 routes.home = {
   html() {
     const trip = Home.trip();
-    const top = [...TTA_DATA.destinations].sort((a, b) => (b.rating || 0) - (a.rating || 0)).slice(0, 4);
     return `
     <div class="home">
       ${Hero({ traveller: Home.traveller })}
@@ -268,10 +288,11 @@ routes.home = {
       </div>
       <section class="explore" aria-labelledby="exploreTitle">
         <div class="section-head">
-          <div><h2 class="card-h" id="exploreTitle">Explore the north</h2><p class="muted small mb-0">Road status is sample data until live feeds are connected.</p></div>
+          <div><span class="sec-eyebrow">A quick trip through the north</span><h2 class="card-h" id="exploreTitle">Explore the north</h2><p class="muted small mb-0">Road status is sample data until live feeds are connected.</p></div>
           <a class="link-teal" href="#destinations">See all places${svgIcon("arrowRight", { size: 16 })}</a>
         </div>
-        <div class="dest-grid">${top.map(DestinationCard).join("")}</div>
+        ${RegionChips(Home.region)}
+        <div class="dest-grid" id="homeDestGrid">${Home.places().map(DestinationCard).join("")}</div>
       </section>
     </div>`;
   },
@@ -279,9 +300,14 @@ routes.home = {
     const root = $(".home");
     applyHeroLang(Home.lang(), firstName());
     mountLiveConditions($("#liveGrid"), $("#liveMeta"), $("#liveTitle"));
+    HeroShow.start(root);
+    Voice.bind($("#heroMic"), $("#heroPromptInput"));
     root.addEventListener("submit", (e) => {
       const f = e.target;
-      if (f.id === "heroSearch") {
+      if (f.id === "heroQuick") {
+        e.preventDefault();
+        Home.quickPlan(f);
+      } else if (f.id === "heroSearch") {
         e.preventDefault();
         const q = $("#heroSearchInput").value.trim();
         location.hash = "#destinations" + (q ? "?q=" + encodeURIComponent(q) : "");
@@ -296,7 +322,14 @@ routes.home = {
     });
     root.addEventListener("click", (e) => {
       const lang = e.target.closest("[data-lang]");
-      if (lang) { Home.setLang(lang.dataset.lang); return; }
+      if (lang) { Home.setLang(lang.dataset.lang); Voice.lang = lang.dataset.lang; return; }
+      const region = e.target.closest("[data-region]");
+      if (region) {
+        Home.region = region.dataset.region;
+        $$("[data-region]", root).forEach(b => b.setAttribute("aria-pressed", String(b === region)));
+        $("#homeDestGrid").innerHTML = Home.places().map(DestinationCard).join("");
+        return;
+      }
       const trav = e.target.closest("[data-trav]");
       if (trav) {
         Home.traveller = trav.dataset.trav;
@@ -313,6 +346,121 @@ routes.home = {
     $("#heroPromptInput").addEventListener("input", (e) => e.target.removeAttribute("aria-invalid"));
   }
 };
+
+/* ---------------- Hero photo slideshow ---------------- */
+const HeroShow = {
+  timer: null, i: 0, paused: false, root: null,
+  DELAY: 7000,
+  slides() { return this.root ? $$(".hero-photo", this.root) : []; },
+  load(img) { if (img && img.dataset.src && !img.getAttribute("src")) img.src = img.dataset.src; },
+  show(n) {
+    const slides = this.slides();
+    if (!slides.length) return;
+    this.i = (n + slides.length) % slides.length;
+    const cur = slides[this.i];
+    this.load(cur);
+    this.load(slides[(this.i + 1) % slides.length]);   // preload the next one
+    slides.forEach(s => s.classList.toggle("is-active", s === cur));
+    $$(".slide-dot", this.root).forEach(d => d.setAttribute("aria-pressed", String(Number(d.dataset.goto) === Number(cur.dataset.slide))));
+    const place = $("[data-place-text]", this.root);
+    if (place) place.textContent = cur.dataset.place;
+    $("#heroPlace").dataset.dest = cur.dataset.slideDest || "";
+  },
+  next() { this.show(this.i + 1); },
+  tick() {
+    clearTimeout(this.timer);
+    if (this.paused || document.hidden) return;
+    this.timer = setTimeout(() => { this.next(); this.tick(); }, this.DELAY);
+  },
+  setPaused(p) {
+    this.paused = p;
+    const btn = $("#heroPause");
+    if (btn) { btn.setAttribute("aria-pressed", String(p)); btn.setAttribute("aria-label", p ? "Play photos" : "Pause photos"); }
+    this.root?.classList.toggle("is-paused", p);
+    this.tick();
+  },
+  start(root) {
+    this.root = $(".home-hero", root);
+    if (!this.root) return;
+    this.i = 0;
+    // A photo that fails to load leaves the rotation (its dot goes too)
+    this.slides().forEach(img => img.addEventListener("error", () => {
+      const n = img.dataset.slide;
+      $(`.slide-dot[data-goto="${n}"]`, this.root)?.remove();
+      const wasActive = img.classList.contains("is-active");
+      img.remove();
+      const left = this.slides();
+      if (wasActive) this.show(Math.min(this.i, left.length - 1));
+      else this.i = left.findIndex(s => s.classList.contains("is-active"));
+    }));
+    $$(".slide-dot", this.root).forEach(d => d.addEventListener("click", () => {
+      const idx = this.slides().findIndex(s => s.dataset.slide === d.dataset.goto);
+      if (idx >= 0) { this.show(idx); this.tick(); }
+    }));
+    $("#heroPause").addEventListener("click", () => this.setPaused(!this.paused));
+    $("#heroPlace").addEventListener("click", (e) => {
+      const id = e.currentTarget.dataset.dest;
+      if (id) openDestination(id); else location.hash = "#destinations";
+    });
+    this.onVis = () => this.tick();
+    document.addEventListener("visibilitychange", this.onVis);
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.show(0);
+    this.setPaused(reduce);
+  },
+  stop() {
+    clearTimeout(this.timer);
+    if (this.onVis) document.removeEventListener("visibilitychange", this.onVis);
+    this.onVis = null; this.root = null;
+  }
+};
+
+/* ---------------- Voice input (browser speech recognition) ---------------- */
+const Voice = {
+  lang: null, rec: null,
+  bind(btn, input) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!btn || !input || !SR) return;            // button stays hidden where speech isn't supported
+    btn.hidden = false;
+    btn.addEventListener("click", () => {
+      if (this.rec) { this.rec.stop(); return; }
+      const rec = new SR();
+      const ur = (this.lang || Home.lang()) === "ur";
+      rec.lang = ur ? "ur-PK" : "en-PK";
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+      const before = input.value;
+      rec.onresult = (e) => {
+        const said = [...e.results].map(r => r[0].transcript).join(" ");
+        input.value = (before ? before + " " : "") + said;
+        input.removeAttribute("aria-invalid");
+      };
+      rec.onerror = (e) => {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") toast("Microphone access is blocked. Allow it in your browser to speak your trip.", "warning");
+        else if (e.error !== "aborted" && e.error !== "no-speech") toast("Couldn't hear that. Please try again or type it.", "info");
+      };
+      rec.onend = () => { this.rec = null; btn.classList.remove("is-on"); btn.setAttribute("aria-pressed", "false"); btn.setAttribute("aria-label", "Speak your trip"); input.focus(); };
+      this.rec = rec;
+      btn.classList.add("is-on"); btn.setAttribute("aria-pressed", "true"); btn.setAttribute("aria-label", "Stop listening");
+      try { rec.start(); } catch (err) { rec.onend(); }
+    });
+  }
+};
+
+/* ---------------- Floating help desk ---------------- */
+function mountHelpDock() {
+  if ($("#helpDock")) return;
+  document.body.insertAdjacentHTML("beforeend", HelpDock());
+  const bubble = $("#helpBubble");
+  let hidden = false;
+  try { hidden = sessionStorage.getItem("raahi_help_hidden") === "1"; } catch (e) { }
+  if (hidden) bubble.remove();
+  else setTimeout(() => bubble.classList.add("show"), 1800);
+  $("#helpClose")?.addEventListener("click", () => {
+    bubble.remove();
+    try { sessionStorage.setItem("raahi_help_hidden", "1"); } catch (e) { }
+  });
+}
 
 function bindDestCards(root = document) {
   $$("[data-fav]", root).forEach(b => b.addEventListener("click", (e) => {
