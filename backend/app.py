@@ -30,14 +30,15 @@ load_dotenv(ROOT / ".env")
 sys.path.insert(0, str(BASE))
 
 import agent as A  # noqa: E402
-from models import Conversation, Trip, User, db  # noqa: E402
+from models import Conversation, Setting, Trip, User, db  # noqa: E402
+from sqlalchemy.exc import IntegrityError  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("tta")
 
 
 def _instance_dir() -> Path:
-    """Writable folder for the SQLite file and the auto-generated secret key.
+    """Writable folder for the SQLite file.
     Serverless hosts such as Vercel only allow writing to the temp folder."""
     if not os.getenv("VERCEL"):
         try:
@@ -53,14 +54,19 @@ def _instance_dir() -> Path:
 INSTANCE = _instance_dir()
 
 
-def _secret_key() -> str:
-    key = os.getenv("SECRET_KEY")
-    if key:
-        return key
-    f = INSTANCE / "secret_key"
-    if not f.exists():
-        f.write_text(secrets.token_hex(32))
-    return f.read_text().strip()
+def _stored_secret_key() -> str:
+    """Session key kept in the database, created on first start. Used when the
+    SECRET_KEY variable is not set, so that every server instance (Vercel runs
+    several) signs login cookies with the same key and users stay logged in."""
+    row = db.session.get(Setting, "secret_key")
+    if row:
+        return row.value
+    db.session.add(Setting(key="secret_key", value=secrets.token_hex(32)))
+    try:
+        db.session.commit()
+    except IntegrityError:  # another instance created it at the same moment
+        db.session.rollback()
+    return db.session.get(Setting, "secret_key").value
 
 
 def _database_url() -> str:
@@ -78,7 +84,6 @@ def _database_url() -> str:
 
 app = Flask(__name__, static_folder=None)
 app.config.update(
-    SECRET_KEY=_secret_key(),
     SQLALCHEMY_DATABASE_URI=_database_url(),
     SQLALCHEMY_ENGINE_OPTIONS={"pool_pre_ping": True},
     SESSION_COOKIE_HTTPONLY=True,
@@ -90,6 +95,7 @@ app.config.update(
 db.init_app(app)
 with app.app_context():
     db.create_all()
+    app.secret_key = os.getenv("SECRET_KEY") or _stored_secret_key()
 
 CHAT_LIMIT_PER_HOUR = int(os.getenv("CHAT_LIMIT_PER_HOUR", "40"))
 _chat_hits: dict[int, deque] = defaultdict(deque)

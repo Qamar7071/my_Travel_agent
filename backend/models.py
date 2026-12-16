@@ -9,6 +9,13 @@ from flask_sqlalchemy import SQLAlchemy
 db = SQLAlchemy()
 
 
+class Setting(db.Model):
+    """App-wide values that every server instance must share, such as the session key."""
+    __tablename__ = "app_settings"
+    key = db.Column(db.String(64), primary_key=True)
+    value = db.Column(db.Text, nullable=False)
+
+
 def utcnow():
     return datetime.now(timezone.utc)
 
