@@ -120,7 +120,7 @@ Tables app khud bana leti hai.
 
 | Method | URL | Kaam |
 |---|---|---|
-| GET | `/api/status` | Backend + AI on hai ya nahi |
+| GET | `/api/status` | Backend + AI on hai ya nahi, `database` (sqlite / postgresql / mysql) aur `persistent` (Vercel pe SQLite = `false`, accounts restart pe delete) |
 | POST | `/api/register`, `/api/login`, `/api/logout` | Accounts |
 | GET / PUT | `/api/me` | Profile |
 | POST | `/api/password` | Password change |

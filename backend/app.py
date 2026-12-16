@@ -150,8 +150,13 @@ def static_files(path):
 # ---------------------------------------------------------------- status
 @app.get("/api/status")
 def status():
+    # "sqlite", "postgresql" or "mysql". On Vercel a SQLite file lives in the temp
+    # folder and is wiped on restart, so accounts there are not persistent.
+    database = db.engine.dialect.name
+    persistent = not (database == "sqlite" and bool(os.getenv("VERCEL")))
     return jsonify(backend=True, ai=A.provider() is not None, provider=A.provider(),
-                   model=A.active_model(), vision=A.supports_images())
+                   model=A.active_model(), vision=A.supports_images(),
+                   database=database, persistent=persistent)
 
 
 # ---------------------------------------------------------------- auth
