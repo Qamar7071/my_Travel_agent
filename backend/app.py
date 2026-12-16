@@ -63,11 +63,23 @@ def _secret_key() -> str:
     return f.read_text().strip()
 
 
+def _database_url() -> str:
+    """DATABASE_URL from the environment, or a local SQLite file.
+    Postgres URLs from Neon / Vercel / Supabase ("postgres://" or "postgresql://")
+    are pointed at the psycopg 3 driver, which is the one installed."""
+    url = os.getenv("DATABASE_URL", "").strip()
+    if not url:
+        if os.getenv("VERCEL"):
+            log.warning("DATABASE_URL is not set: using SQLite in the temp folder. "
+                        "Accounts and trips will be lost whenever Vercel restarts the app.")
+        return f"sqlite:///{(INSTANCE / 'travel_agency.db').as_posix()}"
+    return re.sub(r"^postgres(ql)?://", "postgresql+psycopg://", url)
+
+
 app = Flask(__name__, static_folder=None)
-database_url = os.getenv("DATABASE_URL", "").strip()
 app.config.update(
     SECRET_KEY=_secret_key(),
-    SQLALCHEMY_DATABASE_URI=database_url or f"sqlite:///{(INSTANCE / 'travel_agency.db').as_posix()}",
+    SQLALCHEMY_DATABASE_URI=_database_url(),
     SQLALCHEMY_ENGINE_OPTIONS={"pool_pre_ping": True},
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",

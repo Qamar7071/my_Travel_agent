@@ -9,6 +9,7 @@ dependencies = [
     "anthropic>=2.13",
     "groq>=1.0",
     "python-dotenv>=1.0",
+    "psycopg[binary]>=3.2",
 ]
 
 [tool.vercel]

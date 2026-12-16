@@ -134,5 +134,6 @@ Tables app khud bana leti hai.
 ## 7. Online deploy karna (future)
 
 - Use a production server, e.g. `cd backend && gunicorn -w 2 -k gthread --threads 8 "app:app"`, behind Nginx with `proxy_buffering off` for `/api/chat`.
-- Set `SECRET_KEY`, `SESSION_COOKIE_SECURE=1` (HTTPS) and a MySQL `DATABASE_URL`.
+- Set `SECRET_KEY`, `SESSION_COOKIE_SECURE=1` (HTTPS) and a Postgres or MySQL `DATABASE_URL`.
+- **Vercel:** `DATABASE_URL` zaroori hai. Iske bagair SQLite temp folder mein banti hai aur har restart pe accounts delete ho jate hain. Neon ya Vercel Postgres ka URL (`postgres://...` ya `postgresql://...`) seedha paste kar dein; app khud psycopg driver use kar leti hai. `SECRET_KEY` bhi set karein, warna users logout hote rahenge.
 - Real hotel availability and payments need a booking partner API (not included).
